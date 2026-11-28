@@ -5,7 +5,7 @@ and streams the files from it; it draws everything else itself. Nothing leaves t
 nothing is converted (so the head-end barely works), and there are no accounts.
 
   UDP 4243  discovery: a box broadcasts b"NC42?" and every head-end answers with its hello JSON
-  TCP 4242  HTTP:
+  TCP 4242  HTTP (also reachable over Tailscale, at the address tailscale() finds, for away from home):
     GET  /api/hello                        no auth: name, version, whether pairing is open
     POST /api/pair    {"code", "box"}      the 6-digit code shown in Settings -> a token
     POST /api/call    {"fn", "args"}       token: schedule questions (CALLS below)
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -335,8 +336,12 @@ class HeadEnd(ThreadingHTTPServer):
             pairing = time.time() < json.loads(_code_file().read_text()).get("until", 0)
         except (OSError, ValueError):
             pairing = False
-        return {"app": paths.APP_NAME, "protocol": PROTOCOL, "name": socket.gethostname(),
-                "port": self.server_address[1], "pairing": pairing}
+        out = {"app": paths.APP_NAME, "protocol": PROTOCOL, "name": socket.gethostname(),
+               "port": self.server_address[1], "pairing": pairing}
+        ts = tailscale()
+        if ts:                       # boxes found on Wi-Fi can offer the away-from-home address too
+            out["tailscale"] = ts["ip"]
+        return out
 
     def roots(self) -> list[str]:
         if time.monotonic() - self._roots_at > 30:          # channels can change while we run
@@ -608,6 +613,45 @@ def addresses() -> list[str]:
     except OSError:
         pass
     return out
+
+
+_TAILNET = ipaddress.ip_network("100.64.0.0/10")     # the addresses Tailscale gives out
+_ts_cache: tuple[float, dict] = (0.0, {})
+
+
+def tailscale() -> dict:
+    """This computer's Tailscale address, for watching away from home: {"ip", "name"} ("name" may be
+    ""), or {} when Tailscale isn't installed or isn't connected. Checked at most once a minute."""
+    global _ts_cache
+    if time.monotonic() - _ts_cache[0] < 60:
+        return _ts_cache[1]
+    import subprocess
+
+    found: dict = {}
+    try:
+        st = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True,
+                                       timeout=5).stdout or "{}")
+        me = st.get("Self") or {}
+        if st.get("BackendState", "Running") == "Running":
+            for ip in me.get("TailscaleIPs") or []:
+                if ipaddress.ip_address(ip).version == 4:
+                    found = {"ip": ip, "name": (me.get("DNSName") or "").rstrip(".")}
+                    break
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    if not found:                    # no tailscale command (e.g. inside a sandbox): look at the interfaces
+        try:
+            for line in subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True,
+                                       timeout=5).stdout.splitlines():
+                parts = line.split()
+                ip = parts[3].split("/")[0] if len(parts) > 3 else ""
+                if ip and ipaddress.ip_address(ip) in _TAILNET:
+                    found = {"ip": ip, "name": ""}
+                    break
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    _ts_cache = (time.monotonic(), found)
+    return found
 
 
 def token_hash(token: str) -> str:

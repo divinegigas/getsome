@@ -48,7 +48,10 @@ def add_network_section(dlg, lay) -> None:
                            + (f" Last problem: {err}" if err else "") + " Press “Start sharing again”.")
         elif on:
             where = ", ".join(headend.addresses()) or "this computer"
-            status.setText(f"Sharing from {where}. {n} cable box{'es' if n != 1 else ''} paired.")
+            ts = headend.tailscale()
+            away = (f" Away from home (Tailscale): {ts['ip']}." if ts else
+                    " To watch away from home, install Tailscale on this computer and the cable box.")
+            status.setText(f"Sharing from {where}.{away} {n} cable box{'es' if n != 1 else ''} paired.")
         else:
             status.setText("Not sharing. Tick the box to let another computer in the house watch these channels "
                            "without a library of its own.")
@@ -124,6 +127,15 @@ class PairCodeDialog(QDialog):
         lay.addWidget(hint(f"On the other computer: open {paths.APP_NAME} → Settings → Home network → "
                            "“Connect to a head-end…”, pick this computer and type this code. "
                            f"It works for {headend.PAIR_MINUTES} minutes."))
+        ts = headend.tailscale()
+        if ts:
+            home = ", ".join(headend.addresses()) or "this computer"
+            addr = QLabel(f"At home only:  {home}\nAt home and away (Tailscale):  {ts['ip']}"
+                          + (f"  or  {ts['name']}" if ts["name"] else ""))
+            addr.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(addr)
+            lay.addWidget(hint("To watch away from home, pick the Tailscale address on the cable box or phone (or type "
+                               "it), with Tailscale switched on there. It works at home too."))
         ok = button("Done", "primary")
         ok.clicked.connect(self.accept)
         lay.addWidget(ok, 0, Qt.AlignRight)
@@ -151,7 +163,7 @@ class ConnectDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(QLabel("Address"))
         self.addr = QLineEdit()
-        self.addr.setPlaceholderText("e.g. 192.168.1.20")
+        self.addr.setPlaceholderText("e.g. 192.168.1.20, or 100.x.y.z (Tailscale)")
         row.addWidget(self.addr, 1)
         row.addWidget(QLabel("Code"))
         self.code = QLineEdit()
@@ -183,6 +195,10 @@ class ConnectDialog(QDialog):
                                  + ("   · ready to pair" if h.get("pairing") else ""))
             it.setData(Qt.UserRole, h["host"])
             self.found.addItem(it)
+            if h.get("tailscale") and h["tailscale"] != h["host"]:
+                it = QListWidgetItem(f"{h.get('name', h['host'])}   ({h['tailscale']})   · Tailscale: home and away")
+                it.setData(Qt.UserRole, h["tailscale"])
+                self.found.addItem(it)
         if not found:
             self.found.addItem("No head-end found yet.")
             self.found.item(0).setFlags(Qt.NoItemFlags)

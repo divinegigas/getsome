@@ -296,6 +296,16 @@ reading the remote via evdev, which needs input-device permissions).
   channel first") on a box with no channels of its own; `MainWindow._watch` now skips the local checks in
   cable-box mode, pings the head-end (`cablebox.hello`) and explains if it can't be reached.
 
+**Watching away from home over Tailscale (28 Nov)**: discovery is a Wi-Fi broadcast and boxes keep the
+address they paired with, so a box paired to the PC's home address can't reach it away from home. Now
+`headend.tailscale()` finds the PC's Tailscale address (`tailscale status --json`, else any 100.64.0.0/10
+interface address; cached a minute). Settings shows it next to the home address, the pairing-code window lists
+both, and `/api/hello` (and so discovery) carries an optional `"tailscale"` field. The desktop "Connect to a
+head-end…" list and the Android pairing screen add a "Tailscale: home and away" entry for it. Pairing with that
+address works at home and away (Tailscale on on both). Older apps ignore the new field. Tested: detection with and
+without Tailscale, hello JSON, the pairing window. **Untested: the Android build (GitHub only) and a real tailnet.**
+If a box can't reach the Tailscale address, check that the PC's firewall zone for `tailscale0` allows port 4242.
+
 **Sharing service robustness (23 Nov, owner report: after the last updates the PCs can't see each other)**:
 not reproduced in the sandbox (real path via getsome.sh + venv: enable → ensure_current → self-restart all
 answer on 4242). Hardening: `serve` logs to `logs/headend.log` (rotating; `enable()` also sends the

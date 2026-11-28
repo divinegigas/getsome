@@ -53,7 +53,9 @@ class HeadEnd(val host: String, val port: Int, private val token: String) {
     /** The URL mpv streams a file from (the PC only serves files that belong to its channels). */
     fun fileUrl(path: String): String = "http://$host:$port/f/$token/" + Uri.encode(path)
 
-    data class Found(val host: String, val port: Int, val name: String, val app: String, val pairing: Boolean)
+    /** [tailscale]: the PC's Tailscale address when it has one (works away from home), else "". */
+    data class Found(val host: String, val port: Int, val name: String, val app: String, val pairing: Boolean,
+                     val tailscale: String = "")
 
     companion object {
         private val ISO: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")
@@ -76,7 +78,7 @@ class HeadEnd(val host: String, val port: Int, private val token: String) {
             try {
                 val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
                 return Found(host, j.optInt("port", port), j.optString("name", host), j.optString("app"),
-                    j.optBoolean("pairing"))
+                    j.optBoolean("pairing"), j.optString("tailscale"))
             } finally {
                 c.disconnect()
             }
@@ -133,7 +135,7 @@ class HeadEnd(val host: String, val port: Int, private val token: String) {
                         val j = JSONObject(String(p.data, 0, p.length))
                         val host = p.address.hostAddress ?: continue
                         out[host] = Found(host, j.optInt("port", Brand.HTTP_PORT), j.optString("name", host),
-                            j.optString("app"), j.optBoolean("pairing"))
+                            j.optString("app"), j.optBoolean("pairing"), j.optString("tailscale"))
                     } catch (e: Exception) {
                         // not one of ours
                     }

@@ -159,6 +159,18 @@ class PairActivity : Activity() {
                 addr.tag = f
                 code.requestFocus()
             })
+            if (f.tailscale.isNotEmpty() && f.tailscale != f.host) {
+                val away = f.copy(host = f.tailscale)
+                found.addView(button("${f.name}   ·   Tailscale: home and away", false) {
+                    addr.setText(away.host)
+                    addr.tag = away
+                    code.requestFocus()
+                })
+            }
+        }
+        if (list.any { it.tailscale.isNotEmpty() }) {
+            found.addView(label("Pick “Tailscale” to watch away from home too (keep the Tailscale app on).",
+                Brand.DIM, 14f))
         }
         if (list.size == 1 && addr.text.isEmpty()) {
             addr.setText(list[0].host)
@@ -194,7 +206,10 @@ class PairActivity : Activity() {
                 }.onFailure { e ->
                     say(when (e) {
                         is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.UnknownHostException ->
-                            "Can't reach $host. Is the PC on, with “Share my channels…” ticked, and this device on the same Wi-Fi?"
+                            if (host.startsWith("100.") || host.endsWith(".ts.net"))
+                                "Can't reach $host. Is the PC on, with “Share my channels…” ticked, and Tailscale switched on on both?"
+                            else
+                                "Can't reach $host. Is the PC on, with “Share my channels…” ticked, and this device on the same Wi-Fi?"
                         else -> e.message ?: "That didn't work."
                     })
                 }

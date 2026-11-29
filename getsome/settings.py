@@ -62,6 +62,7 @@ DEFAULTS: dict[str, Any] = {
     "guide_channel": 5,
     "ondemand_channel": 4,
     "music_channel": 3,
+    "book_channel": 2,
     "channel_layout": 0,
     # On Demand: seconds resting on a title before its preview starts (0 = no previews), seconds of preview
     # before it carries on as the real thing (0 = only when OK is pressed), and two volumes as a percent of
@@ -78,6 +79,9 @@ DEFAULTS: dict[str, Any] = {
     "music_repeat": "all",
     # Folders of music (albums in folders, any layout; tags are read)
     "music_folders": [],
+    # Audiobooks: folders of books (a folder per book, or one file with chapters), and the listening speed
+    "book_folders": [],
+    "book_speed": 1.0,
     # Folders that contain show folders (e.g. ".../Media/TV shows")
     "library_folders": [],
     # Folders that contain movies

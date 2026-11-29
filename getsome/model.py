@@ -305,7 +305,7 @@ def builtin_numbers() -> set[int]:
     from . import settings
 
     s = settings.load()
-    return {int(s.get(k) or 0) for k in ("guide_channel", "ondemand_channel", "music_channel")} - {0}
+    return {int(s.get(k) or 0) for k in ("guide_channel", "ondemand_channel", "music_channel", "book_channel")} - {0}
 
 
 def builtin_name(n: int) -> str:
@@ -313,7 +313,8 @@ def builtin_name(n: int) -> str:
     from . import settings
 
     s = settings.load()
-    for key, name in (("guide_channel", "the TV guide"), ("ondemand_channel", "On Demand"), ("music_channel", "Music")):
+    for key, name in (("guide_channel", "the TV guide"), ("ondemand_channel", "On Demand"), ("music_channel", "Music"),
+                      ("book_channel", "Audiobooks")):
         if n and int(s.get(key) or 0) == n:
             return name
     return ""

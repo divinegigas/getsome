@@ -255,7 +255,8 @@ class MainWindow(QMainWindow):
 
         s = settings.load()
         mine = {c.number for c in model.load()}
-        bits = [f"{int(s.get(k) or 0)} {name}" for k, name in (("music_channel", "Music"), ("ondemand_channel", "On Demand"),
+        bits = [f"{int(s.get(k) or 0)} {name}" for k, name in (("book_channel", "Audiobooks"),
+                                                              ("music_channel", "Music"), ("ondemand_channel", "On Demand"),
                                                               ("guide_channel", "TV guide"))
                 if int(s.get(k) or 0) and int(s.get(k) or 0) not in mine]
         return ("Built-in channels: " + "  ·  ".join(bits) + " (see Settings)." if bits

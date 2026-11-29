@@ -1358,7 +1358,75 @@ class SettingsDialog(QDialog):
             "“Switch to Music”, or tune to the Music channel (your library on shuffle; OK opens Music On Demand). "
             "0 = no channel, still in the BACK menu."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
+        self._books_ui(lay)
         self._make_room_ui(lay)
+
+    def _books_ui(self, lay) -> None:
+        """Settings → Audiobooks: the audiobook folders, Scan audiobooks now, the channel and the speed."""
+        from .. import booklib
+
+        lay.addWidget(h2("Audiobooks"))
+        self.book_folders = QListWidget()
+        self.book_folders.addItems(self.s.get("book_folders", []))
+        self.book_folders.setMaximumHeight(80)
+        self.book_folders.setTextElideMode(Qt.ElideMiddle)
+        self.book_folders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(self.book_folders)
+        row = QHBoxLayout()
+        addb = button("Add folder…")
+        addb.clicked.connect(lambda: self._add_to(self.book_folders, "Choose an audiobooks folder"))
+        rmb = button("Remove")
+        rmb.clicked.connect(lambda: [self.book_folders.takeItem(self.book_folders.row(i))
+                                     for i in self.book_folders.selectedItems()])
+        row.addWidget(addb)
+        row.addWidget(rmb)
+        row.addStretch(1)
+        self.book_scan_btn = button("Scan audiobooks now")
+        self.book_scan_btn.clicked.connect(lambda: self._scan_music(books=True))
+        row.addWidget(self.book_scan_btn)
+        lay.addLayout(row)
+        n = len(booklib.catalog().get("albums") or []) if booklib.folders() else 0
+        self.book_status = hint((f"{n} books found in the last scan. " if n else "")
+                                + "A folder per book (one file per chapter, CD1/CD2 folders are fine) or single files "
+                                  "with chapters inside (.m4b). Authors come from the tags or the folder above the "
+                                  "book; descriptions from desc.txt or metadata.opf; covers as for music.")
+        lay.addWidget(self.book_status)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Audiobooks channel"))
+        self.book_ch = QSpinBox()
+        self.book_ch.setRange(0, 999)
+        self.book_ch.setSpecialValueText("none")
+        self.book_ch.setValue(int(self.s.get("book_channel", 2) or 0))
+        self.book_ch.setFixedWidth(110)
+        row.addWidget(self.book_ch)
+        row.addSpacing(20)
+        row.addWidget(QLabel("Listening speed"))
+        self.book_speed = QComboBox()
+        from ..tv.bookdemand import SPEEDS
+
+        for v in SPEEDS:
+            self.book_speed.addItem(f"{v:g}×" + ("  (normal)" if v == 1 else ""), v)
+        cur = float(self.s.get("book_speed", 1.0) or 1.0)
+        self.book_speed.setCurrentIndex(min(range(len(SPEEDS)), key=lambda k: abs(SPEEDS[k] - cur)))
+        row.addWidget(self.book_speed)
+        row.addStretch(1)
+        clear = button("Clear listening places…")
+        clear.clicked.connect(self._clear_books)
+        row.addWidget(clear)
+        lay.addLayout(row)
+        lay.addWidget(hint(
+            "Every book in your audiobook folders, with your place kept in each one (to the second), chapters, a "
+            "sleep timer and the speed (also in MENU while listening). In TV mode press BACK → “Switch to "
+            "Audiobooks”, or tune to this channel (your books one after another; OK opens one)."))
+
+    def _clear_books(self) -> None:
+        from .. import booklib
+
+        r = QMessageBox.question(self, "Clear listening places",
+                                 "Forget where you are in every audiobook on this computer, and which ones you've "
+                                 "finished?\n(Favourites stay.)")
+        if r == QMessageBox.Yes:
+            booklib.clear_history()
 
     def _make_room_ui(self, lay) -> None:
         """The built-in channels moved to 3 Music, 4 On Demand, 5 the guide (1 and 2 are kept for channels
@@ -1367,8 +1435,8 @@ class SettingsDialog(QDialog):
         if not clash:
             return
         row = QHBoxLayout()
-        note = hint(f"Channels 1–{model.RESERVED_UP_TO} are for the built-in channels (3 Music, 4 On Demand, 5 the "
-                    f"guide; 1 and 2 are kept for channels still to come), but {len(clash)} of your channels use "
+        note = hint(f"Channels 1–{model.RESERVED_UP_TO} are for the built-in channels (2 Audiobooks, 3 Music, "
+                    f"4 On Demand, 5 the guide; 1 is kept for a channel still to come), but {len(clash)} of your channels use "
                     "those numbers, so the built-in ones are hidden there.")
         row.addWidget(note, 1)
         btn = button(f"Move my channels up to start at {model.RESERVED_UP_TO + 1}…")
@@ -1394,32 +1462,45 @@ class SettingsDialog(QDialog):
         btn.setEnabled(False)
         note.setText("Done. Press “Build all changed” in the main window when you close Settings.")
 
-    def _scan_music(self) -> None:
+    def _scan_music(self, books: bool = False) -> None:
         from .workers import MusicScanWorker
 
-        folders = [self.music_folders.item(i).text() for i in range(self.music_folders.count())]
+        lst = self.book_folders if books else self.music_folders
+        btn = self.book_scan_btn if books else self.music_scan_btn
+        status = self.book_status if books else self.music_status
+        key = "book_folders" if books else "music_folders"
+        what = "audiobook" if books else "music"
+        folders = [lst.item(i).text() for i in range(lst.count())]
         if not folders:
-            QMessageBox.information(self, "Scan music", "Add a music folder first.")
+            QMessageBox.information(self, f"Scan {what}", f"Add a{'n' if books else ''} {what} folder first.")
             return
         s = settings.load()
-        s["music_folders"] = folders            # the scan reads the saved list
+        s[key] = folders                        # the scan reads the saved list
         settings.save(s)
-        self.s["music_folders"] = folders
-        self.music_scan_btn.setEnabled(False)
-        self.music_status.setText("Reading your music folders…")
-        self._mworker = MusicScanWorker()
+        self.s[key] = folders
+        btn.setEnabled(False)
+        status.setText(f"Reading your {what} folders…")
+        worker = MusicScanWorker(books=books)
+        setattr(self, "_bworker" if books else "_mworker", worker)
 
         def progress(i, n, where):
-            self.music_status.setText(f"Reading your music folders…  {i}" + (f" of {n}" if n else "") + " files"
-                                      + (f"  ({where})" if where else ""))
+            status.setText(f"Reading your {what} folders…  {i}" + (f" of {n}" if n else "") + " files"
+                           + (f"  ({where})" if where else ""))
 
         def done(count):
-            self.music_scan_btn.setEnabled(True)
-            self.music_status.setText(f"Done: {count} songs. They're in Music On Demand now.")
+            btn.setEnabled(True)
+            if books:
+                from .. import booklib
+
+                nb = len(booklib.catalog().get("albums") or [])
+                status.setText(f"Done: {nb} books ({count} files). They're on the Audiobooks channel now.")
+            else:
+                status.setText(f"Done: {count} songs. They're in Music On Demand now.")
 
         def failed(err):
-            self.music_scan_btn.setEnabled(True)
-            self.music_status.setText(f"The scan failed: {err}")
+            btn.setEnabled(True)
+            status.setText(f"The scan failed: {err}")
+        self._mworker = worker
         self._mworker.progress.connect(progress)
         self._mworker.done.connect(done)
         self._mworker.failed.connect(failed)
@@ -1451,6 +1532,9 @@ class SettingsDialog(QDialog):
         self.s["music_folders"] = [self.music_folders.item(i).text() for i in range(self.music_folders.count())]
         self.s["music_channel"] = self.music_ch.value()
         self.s["music_visualizer"] = self.music_viz.currentData()
+        self.s["book_folders"] = [self.book_folders.item(i).text() for i in range(self.book_folders.count())]
+        self.s["book_channel"] = self.book_ch.value()
+        self.s["book_speed"] = float(self.book_speed.currentData())
         self.s["launch_into_tv"] = self.launch_tv.isChecked()
         self.s["remember_last_channel"] = self.remember.isChecked()
         self.s["keep_awake"] = self.keep_awake.isChecked()

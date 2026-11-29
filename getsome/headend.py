@@ -96,7 +96,8 @@ def _allowed_roots() -> list[str]:
 
     s = settings.load()
     roots = [paths.data_dir()] + [Path(f) for f in s.get("library_folders", []) + s.get("movie_folders", [])
-                                  + s.get("commercial_folders", []) + s.get("music_folders", [])]
+                                  + s.get("commercial_folders", []) + s.get("music_folders", [])
+                                  + s.get("book_folders", [])]
     for c in model.load():
         roots += [Path(f) for f in (c.ad_folder, c.infomercials) if f]
         roots += [Path(sh.folder) for sh in c.all_show_refs()]
@@ -137,6 +138,7 @@ def _info() -> dict:
         "guide_channel": int(s.get("guide_channel") or 0),
         "ondemand_channel": int(s.get("ondemand_channel") or 0),
         "music_channel": int(s.get("music_channel") or 0),
+        "book_channel": int(s.get("book_channel") or 0),
         "restricted": [{"number": c.number, "name": c.name, "lock_mode": c.lock_mode, "free_from": c.free_from,
                         "free_to": c.free_to} for c in model.load() if c.restricted],
         "restricted_pin": str(s.get("restricted_pin") or "69"),
@@ -193,10 +195,12 @@ def _calls() -> dict:
         "ondemand_find": lambda path: ondemand.find_item(path),
         # Music On Demand
         "music_catalog": _music_catalog,
+        # Audiobooks
+        "book_catalog": _book_catalog,
     }
 
 
-NO_LOCK = {"ondemand_catalog", "ondemand_show", "ondemand_find", "music_catalog"}
+NO_LOCK = {"ondemand_catalog", "ondemand_show", "ondemand_find", "music_catalog", "book_catalog"}
 _music_scanning = threading.Lock()
 
 
@@ -214,6 +218,25 @@ def _music_catalog() -> dict:
                 _music_scanning.release()
         threading.Thread(target=scan, name="music-scan", daemon=True).start()
     return musiclib.catalog()
+
+
+_book_scanning = threading.Lock()
+
+
+def _book_catalog() -> dict:
+    """The audiobook library for a box; read again in the background when it's been a while."""
+    from . import booklib
+
+    if booklib.needs_scan() and _book_scanning.acquire(blocking=False):
+        def scan():
+            try:
+                booklib.scan()
+            except Exception as e:
+                _log.warning("audiobook scan: %s", e)
+            finally:
+                _book_scanning.release()
+        threading.Thread(target=scan, name="book-scan", daemon=True).start()
+    return booklib.catalog()
 
 
 # ------------------------------------------------------------------ HTTP
@@ -484,6 +507,10 @@ def serve(port: int = PORT) -> None:
             _music_catalog()
         except Exception as e:
             _log.warning("music catalog: %s", e)
+        try:
+            _book_catalog()
+        except Exception as e:
+            _log.warning("audiobook catalog: %s", e)
     threading.Thread(target=warm, name="ondemand-warm", daemon=True).start()
 
     def keeper():

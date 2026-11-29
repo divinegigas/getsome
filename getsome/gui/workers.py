@@ -32,16 +32,21 @@ class ScanWorker(QThread):
 
 
 class MusicScanWorker(QThread):
-    """Settings → Music folders → Scan music now."""
+    """Settings → Music → Scan music now (books=True: Audiobooks → Scan audiobooks now)."""
     progress = Signal(int, int, str)
-    done = Signal(int)                          # songs found
+    done = Signal(int)                          # files found
     failed = Signal(str)
 
+    def __init__(self, books: bool = False):
+        super().__init__()
+        self.books = books
+
     def run(self):
-        from .. import musiclib
+        from .. import booklib, musiclib
 
         try:
-            data = musiclib.scan(lambda i, n, name: self.progress.emit(i, n, name))
+            lib = booklib if self.books else musiclib
+            data = lib.scan(lambda i, n, name: self.progress.emit(i, n, name))
             self.done.emit(len(data.get("files") or {}))
         except Exception as e:
             _log.exception("music scan failed")

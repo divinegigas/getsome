@@ -237,7 +237,7 @@ def install() -> bool:
         _info = call("info", timeout=8)
     except Unreachable as e:
         _log.warning("head-end %s unreachable: %s", conf.get("host"), e)
-        _info = {"channels": [], "restricted": [], "guide_channel": 0, "ondemand_channel": 0, "music_channel": 0}
+        _info = {"channels": [], "restricted": [], "guide_channel": 0, "ondemand_channel": 0, "music_channel": 0, "book_channel": 0}
 
     fs42.channels = lambda include_hidden=False: [
         fs42.Channel(c["number"], c["name"], c["network_type"], c["hidden"]) for c in _info.get("channels", [])
@@ -281,6 +281,17 @@ def install() -> bool:
                    else f"Can't reach the head-end for Music ({msg}).")
             return {"tracks": [], "albums": [], "artists": [], "note": msg}
     musiclib.catalog = music_catalog
+    from . import booklib
+
+    def book_catalog():
+        try:
+            return call("book_catalog", timeout=90)
+        except Unreachable as e:
+            msg = str(e)
+            msg = ("Update the head-end computer to use Audiobooks on this cable box." if "unknown call" in msg
+                   else f"Can't reach the head-end for Audiobooks ({msg}).")
+            return {"tracks": [], "albums": [], "artists": [], "note": msg}
+    booklib.catalog = book_catalog
     model.load = lambda: [model.Channel(r["number"], r["name"], restricted=True, lock_mode=r["lock_mode"],
                                         free_from=r["free_from"], free_to=r["free_to"])
                           for r in _info.get("restricted", [])]
@@ -298,8 +309,8 @@ def refresh() -> bool:
         new = call("info", timeout=8)
     except Unreachable:
         return False
-    keys = ("channels", "restricted", "guide_channel", "ondemand_channel", "music_channel", "restricted_pin",
-            "relock_minutes")
+    keys = ("channels", "restricted", "guide_channel", "ondemand_channel", "music_channel", "book_channel",
+            "restricted_pin", "relock_minutes")
     changed = any(new.get(k) != _info.get(k) for k in keys)
     _info = new
     return changed
@@ -307,5 +318,5 @@ def refresh() -> bool:
 
 def shared_settings() -> dict:
     """The head-end's settings that decide what the box shows."""
-    keys = ("guide_channel", "ondemand_channel", "music_channel", "restricted_pin", "relock_minutes")
+    keys = ("guide_channel", "ondemand_channel", "music_channel", "book_channel", "restricted_pin", "relock_minutes")
     return {k: _info[k] for k in keys if k in _info}

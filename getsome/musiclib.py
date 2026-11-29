@@ -42,7 +42,7 @@ _log = logging.getLogger("getsome.music")
 
 SCAN_VERSION = 1              # music_library.json layout / what a scan reads
 ANALYSIS_VERSION = 1          # music_viz/ layout
-AUDIO_EXT = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".wma", ".alac", ".aiff",
+AUDIO_EXT = {".mp3", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".oga", ".opus", ".wav", ".wma", ".alac", ".aiff",
              ".aif", ".ape", ".wv", ".mka", ".mpc"}
 COVER_NAMES = ("cover", "folder", "front", "album", "albumart", "albumartlarge", "albumartsmall", "thumb")
 ARTIST_NAMES = ("artist", "folder", "poster", "thumb")
@@ -220,10 +220,10 @@ def _walk(root: Path):
                 yield Path(dirpath) / fn
 
 
-def _load_scan() -> dict:
+def _load_scan(store: Path | None = None, version: int = SCAN_VERSION) -> dict:
     try:
-        data = json.loads(_scan_file().read_text())
-        if data.get("version") == SCAN_VERSION:
+        data = json.loads((store or _scan_file()).read_text())
+        if data.get("version") == version:
             return data
     except (OSError, ValueError):
         pass
@@ -237,9 +237,15 @@ def scanned_at() -> float:
 
 def scan(progress: Callable[[int, int, str], None] | None = None) -> dict:
     """Read the music folders (only new or changed files are opened). Returns the scan data."""
+    return scan_folders(folders(), _scan_file(), SCAN_VERSION, read_tags, _find_art, progress)
+
+
+def scan_folders(roots: list[str], store: Path, version: int, reader, after,
+                 progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """The scan behind Music and Audiobooks: reader(file, root) -> dict for each new or changed audio file,
+    saved in store; after(data) runs once it's saved (covers)."""
     with _scan_lock:
-        roots = folders()
-        old = _load_scan().get("files") or {}
+        old = _load_scan(store, version).get("files") or {}
         files: dict[str, dict] = {}
         todo: list[tuple[Path, Path, os.stat_result]] = []
         found = 0
@@ -272,7 +278,7 @@ def scan(progress: Callable[[int, int, str], None] | None = None) -> dict:
         def one(job):
             f, rp, st = job
             try:
-                rec = read_tags(f, rp)
+                rec = reader(f, rp)
             except Exception as e:
                 _log.warning("music: skipped %s: %s", f, e)
                 rec = None
@@ -289,16 +295,16 @@ def scan(progress: Callable[[int, int, str], None] | None = None) -> dict:
                 for key, rec in ex.map(one, todo):
                     if rec is not None:
                         files[key] = rec
-        data = {"version": SCAN_VERSION, "folders": roots, "scanned_at": time.time(), "files": files}
+        data = {"version": version, "folders": roots, "scanned_at": time.time(), "files": files}
         try:
             paths.ensure_dirs()
-            tmp = _scan_file().with_suffix(".part")
+            tmp = store.with_suffix(".part")
             tmp.write_text(json.dumps(data))
-            tmp.replace(_scan_file())
+            tmp.replace(store)
         except OSError as e:
-            _log.warning("couldn't save the music scan: %s", e)
-        _log.info("music scan: %d tracks (%d read) in %d folders", len(files), total, len(roots))
-        _find_art(data)
+            _log.warning("couldn't save the scan %s: %s", store.name, e)
+        _log.info("%s: %d files (%d read) in %d folders", store.name, len(files), total, len(roots))
+        after(data)
         return data
 
 

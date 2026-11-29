@@ -6,6 +6,7 @@
     getsome demo                    generate a demo library + channels and build them
     getsome scan FOLDER             show what Neon Cable 42 finds in a TV folder
     getsome scan-music              read the music folders (Settings → Music) for Music On Demand
+    getsome scan-books              read the audiobook folders (Settings → Audiobooks)
     getsome add-channel N NAME DIR [DIR...] [--sequential]
     getsome remove-channel NAME
     getsome list                    channels and how far their schedules run
@@ -84,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     rm = sub.add_parser("remove-channel", help="delete a channel")
     rm.add_argument("name")
 
+    sub.add_parser("scan-books", help="read the audiobook folders (Settings → Audiobooks)")
     sub.add_parser("scan-music", help="read the music folders (Settings → Music) for Music On Demand")
     sub.add_parser("compose-music", help="compose any missing guide music tracks (runs in the background normally)")
 
@@ -127,6 +129,16 @@ def main(argv: list[str] | None = None) -> int:
         demo.make_demo()
         return _build(verbose=args.verbose)
 
+    if cmd == "scan-books":
+        from . import booklib
+
+        if not booklib.folders():
+            print("No audiobook folders yet: add them in the setup window (Settings → Audiobooks).")
+            return 1
+        data = booklib.scan(lambda i, n, where: print(f"\r{i}" + (f"/{n}" if n else "") + " files", end="", flush=True))
+        cat = booklib.catalog()
+        print(f"\n{len(data.get('files') or {})} files, {len(cat['albums'])} books, {len(cat['artists'])} authors")
+        return 0
     if cmd == "scan-music":
         from . import musiclib
 

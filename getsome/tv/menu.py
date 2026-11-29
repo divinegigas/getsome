@@ -356,11 +356,13 @@ class ExitMenu:
     the setup window, or quit to the desktop."""
 
     CABLE = (("tv", "BACK TO TV"), ("ondemand", "SWITCH TO ON DEMAND"), ("music", "SWITCH TO MUSIC"),
-             ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
+             ("books", "SWITCH TO AUDIOBOOKS"), ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
     ON_DEMAND = (("tv", "BACK TO ON DEMAND"), ("cable", "SWITCH TO CABLE"), ("music", "SWITCH TO MUSIC"),
-                 ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
+                 ("books", "SWITCH TO AUDIOBOOKS"), ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
     MUSIC = (("tv", "BACK TO MUSIC"), ("cable", "SWITCH TO CABLE"), ("ondemand", "SWITCH TO ON DEMAND"),
-             ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
+             ("books", "SWITCH TO AUDIOBOOKS"), ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
+    BOOKS = (("tv", "BACK TO AUDIOBOOKS"), ("cable", "SWITCH TO CABLE"), ("ondemand", "SWITCH TO ON DEMAND"),
+             ("music", "SWITCH TO MUSIC"), ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
     OPTIONS = CABLE
     AUTO_CLOSE_S = 20.0            # pressed by accident: drop back to TV
 
@@ -371,7 +373,7 @@ class ExitMenu:
 
     def show(self, where: str = "cable") -> None:
         """where: "cable", "ondemand" or "music" (what BACK TO … returns to)."""
-        self.OPTIONS = {"ondemand": self.ON_DEMAND, "music": self.MUSIC}.get(where, self.CABLE)
+        self.OPTIONS = {"ondemand": self.ON_DEMAND, "music": self.MUSIC, "books": self.BOOKS}.get(where, self.CABLE)
         self.open = True
         self.row = 0
         self._touched = time.monotonic()

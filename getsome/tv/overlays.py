@@ -215,6 +215,7 @@ class OverlayRenderer:
         self.exit_menu = None        # ExitMenu (BACK button)
         self.vod = None              # OnDemand (tv/ondemand.py)
         self.mod = None              # MusicDemand (tv/musicdemand.py)
+        self.abk = None              # BookDemand (tv/bookdemand.py)
 
     def paint(self, p: QPainter, w: int, h: int) -> None:
         s = self.s
@@ -252,6 +253,8 @@ class OverlayRenderer:
             self.vod.paint(p, w, h)
         if self.mod is not None and self.mod.mode is not None:
             self.mod.paint(p, w, h)
+        if self.abk is not None and self.abk.mode is not None:
+            self.abk.paint(p, w, h)
         self.noise.draw(p, w, h, s.static_shown)
 
         unit = h / 1080.0

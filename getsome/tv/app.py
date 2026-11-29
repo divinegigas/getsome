@@ -35,6 +35,7 @@ from .keys import KeyMap
 from .awake import KeepAwake
 from .menu import ExitMenu, MusicMenu, TrackMenu, lang_name
 from .mpv_widget import MpvWidget
+from .bookdemand import BookDemand
 from .musicdemand import MusicDemand
 from .ondemand import OnDemand
 from .overlays import OverlayRenderer, OverlayState, load_fonts
@@ -49,7 +50,8 @@ NO_SIGNAL_TYPES = {"guide", "web", "executable"}  # FS42 types we don't render
 GUIDE_TYPE = "getsome_guide"
 ONDEMAND_TYPE = "getsome_ondemand"    # the On Demand preview channel (tv/ondemand.py)
 MUSIC_TYPE = "getsome_music"          # the Music channel (tv/musicdemand.py)
-BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE)
+BOOK_TYPE = "getsome_books"           # the Audiobooks channel (tv/bookdemand.py)
+BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE)
 CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until this much is left
 
 
@@ -103,7 +105,9 @@ class TVWindow(QMainWindow):
         self.vod = OnDemand(self)        # On Demand: browse and play the library
         self.renderer.vod = self.vod
         self.mod = MusicDemand(self)     # Music On Demand: browse and play the music library
-        self.renderer.mod = self.mod
+        self.abk = BookDemand(self)      # Audiobooks: the same screens, for books
+        self.renderer.abk = self.abk
+        self.audio = (self.mod, self.abk)
         self.awake = KeepAwake()
         self.last_input = time.monotonic()
         self.awake_timer = QTimer(self, interval=60_000, timeout=self._check_awake)
@@ -218,7 +222,7 @@ class TVWindow(QMainWindow):
                 except Exception:
                     pass
         if (self.music_menu.open or self.menu.open or self.exit_menu.open or self.state.animating()
-                or self.state.static_shown > 0.001 or self.vod.animating() or self.mod.animating()):
+                or self.state.static_shown > 0.001 or self.vod.animating() or any(a.animating() for a in self.audio)):
             self.video.update()
 
     # ------------------------------------------------------------------ tuning
@@ -227,8 +231,9 @@ class TVWindow(QMainWindow):
             return
         if self.vod.mode:
             self.vod.leave()                # back to cable (or off the On Demand channel)
-        if self.mod.mode:
-            self.mod.leave()                # ...or off Music
+        for a in self.audio:
+            if a.mode:
+                a.leave()                   # ...or off Music / Audiobooks
         index %= len(self.channels)
         if index != self.index:
             self.prev_index = self.index
@@ -289,6 +294,12 @@ class TVWindow(QMainWindow):
         if ch.network_type == MUSIC_TYPE:
             self.seg = None
             self.mod.start_promo()
+            self._finish_tuning(token)
+            return
+
+        if ch.network_type == BOOK_TYPE:
+            self.seg = None
+            self.abk.start_promo()
             self._finish_tuning(token)
             return
 
@@ -745,8 +756,8 @@ class TVWindow(QMainWindow):
             vol *= max(0, min(100, int(self.settings.get("ad_volume", 50)))) / 100.0
         elif self.vod.mode:
             vol *= self.vod.volume_factor()   # On Demand's channel clips, browsing music and previews
-        elif self.mod.mode:
-            vol *= self.mod.volume_factor()   # Music's previews
+        elif self._audio_svc():
+            vol *= self._audio_svc().volume_factor()   # Music / Audiobooks: previews, the channels, the sleep timer
         try:
             self.video.player.volume = vol
         except Exception as e:
@@ -999,9 +1010,16 @@ class TVWindow(QMainWindow):
             self.menu.close()
         self.video.update()
 
+    def _audio_svc(self):
+        """Music or Audiobooks, whichever is on (None for cable / On Demand)."""
+        return next((a for a in self.audio if a.mode), None)
+
+    def _audio_active(self):
+        return next((a for a in self.audio if a.active), None)
+
     def _on_restart(self):
-        if self.mod.mode:
-            self.mod.on_restart()
+        if self._audio_svc():
+            self._audio_svc().on_restart()
             if self.tuning:
                 self._finish_tuning(self.token)
             return
@@ -1066,9 +1084,9 @@ class TVWindow(QMainWindow):
             self._stalls = 0
 
     def _on_ended(self, reason: str):
-        if self.mod.mode:
+        if self._audio_svc():
             if not self._closing:
-                self.mod.on_ended(reason)
+                self._audio_svc().on_ended(reason)
             return
         if self.vod.mode:
             if not self._closing:
@@ -1083,7 +1101,7 @@ class TVWindow(QMainWindow):
 
     def _show_banner(self):
         ch = self.channels[self.index]
-        if (ch.network_type in BUILTIN_TYPES or self.vod.active or self.mod.active or self.state.bumper is not None
+        if (ch.network_type in BUILTIN_TYPES or self.vod.active or self._audio_active() or self.state.bumper is not None
                 or self.state.intermission is not None):
             return
         now = dt.datetime.now()
@@ -1114,7 +1132,8 @@ class TVWindow(QMainWindow):
     # ------------------------------------------------------------------ input
     def keyPressEvent(self, ev):
         key = ev.key()
-        if not self.exit_menu.open and (self.vod.type_text(key, ev.text()) or self.mod.type_text(key, ev.text())):
+        if not self.exit_menu.open and (self.vod.type_text(key, ev.text())
+                                         or any(a.type_text(key, ev.text()) for a in self.audio)):
             self._input_seen()
             self.video.update()
             return
@@ -1157,9 +1176,10 @@ class TVWindow(QMainWindow):
             g = next((i for i, c in enumerate(self.channels) if c.network_type == GUIDE_TYPE), None)
             if self.exit_menu.open or self.menu.open or self.music_menu.open or self.state.pin_entry is not None:
                 return True
-            if g is not None and (self.vod.active or self.mod.active):
+            if g is not None and (self.vod.active or self._audio_active()):
                 self.vod.leave()
-                self.mod.leave()
+                for a in self.audio:
+                    a.leave()
                 self.tune(g)
             elif g is not None:
                 self.tune(self.prev_index if g == self.index and self.prev_index is not None else g)
@@ -1179,10 +1199,12 @@ class TVWindow(QMainWindow):
             if self.vod.active and self.vod.back():
                 self.video.update()
                 return True
-            if self.mod.active and self.mod.back():
+            aud = self._audio_active()
+            if aud and aud.back():
                 self.video.update()
                 return True
-            self.exit_menu.show(where="ondemand" if self.vod.active else "music" if self.mod.active else "cable")
+            self.exit_menu.show(where="ondemand" if self.vod.active else "music" if self.mod.active
+                                else "books" if self.abk.active else "cable")
             self.video.update()
             return True
         if self.menu.open:
@@ -1192,11 +1214,12 @@ class TVWindow(QMainWindow):
             self._music_menu_key(action)
             return True
         digit = KeyMap.digit_for(key) if key else None
-        if self.mod.active:
+        aud = self._audio_active()
+        if aud:
             if action == "last_channel":
                 self._back_to_cable()
                 return True
-            if self.mod.key(action, digit):
+            if aud.key(action, digit):
                 self.video.update()
                 return True
         if self.vod.active:
@@ -1226,6 +1249,8 @@ class TVWindow(QMainWindow):
             self.vod.open_home(select=self.vod.promo_selected())
         elif action == "enter" and self.mod.mode == "promo" and not self.digits:
             self.mod.open_home(from_promo=True)
+        elif action == "enter" and self.abk.mode == "promo" and not self.digits:
+            self.abk.open_from_promo()
         elif action == "enter":
             self._commit_digits()
         elif action == "info" and self.channels:
@@ -1263,6 +1288,9 @@ class TVWindow(QMainWindow):
         mu = int(self.settings.get("music_channel") or 0)
         if mu and all(c.number != mu for c in chans):
             chans.append(fs42.Channel(mu, "Music", MUSIC_TYPE))
+        bk = int(self.settings.get("book_channel") or 0)
+        if bk and all(c.number != bk for c in chans):
+            chans.append(fs42.Channel(bk, "Audiobooks", BOOK_TYPE))
         chans.sort(key=lambda c: c.number)
         return chans, real
 
@@ -1270,7 +1298,8 @@ class TVWindow(QMainWindow):
         """Leave On Demand or Music: back to the channel you were on (not the On Demand or Music
         channel itself)."""
         self.vod.leave()
-        self.mod.leave()
+        for a in self.audio:
+            a.leave()
         if not self.channels:
             self.video.stop()
             self.state.black = True
@@ -1284,7 +1313,7 @@ class TVWindow(QMainWindow):
         """The channel to go back to from On Demand: the one you switched from (never the On Demand
         channel itself; then the one before it, or the first real channel)."""
         idx = self.index
-        away = (ONDEMAND_TYPE, MUSIC_TYPE)
+        away = (ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE)
         if self.channels and self.channels[idx].network_type in away:
             prev = self.prev_index
             if prev is not None and prev < len(self.channels) and self.channels[prev].network_type not in away:
@@ -1311,7 +1340,7 @@ class TVWindow(QMainWindow):
         nums = [c.number for c in self.channels]
         self.prev_index = None
         self.index = nums.index(cur) if cur in nums else 0
-        if self.vod.active or self.mod.active:
+        if self.vod.active or self._audio_active():
             return                          # browsing or playing On Demand: nothing to re-tune now
         self.state.banner_info = {"header": "CHANNEL LINE-UP UPDATED"}
         self.state.banner_fade.show(3.0)
@@ -1343,7 +1372,7 @@ class TVWindow(QMainWindow):
             self.away_since = None
             return
         minutes = int(self.settings.get("relock_minutes") or 0)
-        if (not (self.vod.active or self.mod.active) and self.channels[self.index].number in self.restricted) or minutes <= 0:
+        if (not (self.vod.active or self._audio_active()) and self.channels[self.index].number in self.restricted) or minutes <= 0:
             self.away_since = None
             return
         now = time.monotonic()
@@ -1356,7 +1385,7 @@ class TVWindow(QMainWindow):
 
     def _check_lock_schedule(self) -> None:
         self._tick_relock()
-        if self.vod.mode or self.mod.mode:
+        if self.vod.mode or self._audio_svc():
             return                          # On Demand hides restricted titles itself; Music has none
         if not self.restricted or not self.channels or self.tuning:
             return
@@ -1485,10 +1514,15 @@ class TVWindow(QMainWindow):
             choice = self.exit_menu.choice()
             self.exit_menu.close()
             if choice == "ondemand":
-                self.mod.leave()
+                for a in self.audio:
+                    a.leave()
                 self.vod.open_home()
             elif choice == "music":
+                self.abk.leave()
                 self.mod.open_home()
+            elif choice == "books":
+                self.mod.leave()
+                self.abk.open_home()
             elif choice == "cable":
                 self._back_to_cable()
             elif choice != "tv":
@@ -1561,6 +1595,7 @@ class TVWindow(QMainWindow):
         self._closing = True
         self.vod.shutdown()
         self.mod.shutdown()
+        self.abk.shutdown()
         self.preview_timer.stop()
         self.awake.stop()
         self.awake_timer.stop()

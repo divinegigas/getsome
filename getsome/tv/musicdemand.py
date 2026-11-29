@@ -113,13 +113,18 @@ class MusicDemand:
     KEYS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890") + ["SPACE", "DELETE", "CLEAR"]
     KEY_COLS = 6
 
+    lib = musiclib                        # the data module (Audiobooks' screens use booklib)
+    TITLE = "MUSIC"
+    TITLE_COLOR = CYAN
+    PANEL_TITLE = "MUSIC OPTIONS"
+
     def __init__(self, win):
         self.win = win
         self.mode: str | None = None
         self.bridge = _Bridge()
         self.bridge.call.connect(lambda fn: fn())
         self.images = Images(self._mark_dirty)
-        self.history = musiclib.History()
+        self.history = self.lib.History()
         self.cat: dict | None = None
         self.tracks: dict[str, dict] = {}
         self.albums: dict[str, dict] = {}
@@ -202,7 +207,7 @@ class MusicDemand:
             elif self.mode == "promo" and not had and self.tracks and not self.p:
                 self.start_promo()            # the library just arrived: start the channel
             self._maybe_scan()
-        self._run_bg(musiclib.catalog, done)
+        self._run_bg(self.lib.catalog, done)
 
     def _set_catalog(self, cat: dict) -> None:
         self.cat = cat
@@ -220,7 +225,7 @@ class MusicDemand:
 
         if self._scanning or cablebox.active():
             return
-        if not (musiclib.needs_scan() or (self.cat is not None and not self.cat.get("scanned_at") and musiclib.folders())):
+        if not (self.lib.needs_scan() or (self.cat is not None and not self.cat.get("scanned_at") and self.lib.folders())):
             return
         self._scanning = True
         self.scan_note = "Reading your music folders…"
@@ -232,7 +237,7 @@ class MusicDemand:
         def done(_res):
             self._scanning = False
             self.load_catalog()
-        self._run_bg(lambda: musiclib.scan(progress), done)
+        self._run_bg(lambda: self.lib.scan(progress), done)
 
     def _album_tracks(self, album: dict) -> list[dict]:
         return [self.tracks[t] for t in album.get("tracks") or [] if t in self.tracks]
@@ -246,8 +251,8 @@ class MusicDemand:
         if not tracks:
             return []
         mixes = [{"key": "all", "title": "Shuffle everything", "sub": f"{len(tracks)} songs", "ids": None}]
-        favs = [t for t in musiclib.favourites() if t.startswith("t:") and t in self.tracks]
-        fav_albums = [a for a in musiclib.favourites() if a.startswith("a:") and a in self.albums]
+        favs = [t for t in self.lib.favourites() if t.startswith("t:") and t in self.tracks]
+        fav_albums = [a for a in self.lib.favourites() if a.startswith("a:") and a in self.albums]
         fav_ids = favs + [t for a in fav_albums for t in self.albums[a]["tracks"] if t not in favs]
         if fav_ids:
             mixes.append({"key": "fav", "title": "Favourites mix", "sub": f"{len(fav_ids)} songs", "ids": fav_ids})
@@ -270,6 +275,20 @@ class MusicDemand:
     def _build_rows(self) -> None:
         keep = {r["title"]: self.cols.get(r["title"], 0) for r in self.rows}
         cur_title = self.rows[self.row]["title"] if self.rows and self.row < len(self.rows) else None
+        rows = self._rows()
+        self.rows = rows
+        for r in rows:
+            n = len(r["entries"])
+            self.cols[r["title"]] = min(keep.get(r["title"], 0), n - 1) if n else 0
+            self.col_x.setdefault(r["title"], _Ease(self.cols[r["title"]]))
+        titles = [r["title"] for r in rows]
+        old = self.row
+        self.row = titles.index(cur_title) if cur_title in titles else min(self.row, max(0, len(rows) - 1))
+        if self.row != old or cur_title not in titles:
+            self.row_y.v = self.row_y.target = self.row
+
+    def _rows(self) -> list[dict]:
+        """The home screen's rows: [{title, kind (album / artist / mix / cont), entries}]."""
         rows: list[dict] = []
         s = self.history.session
         if s and s.get("queue") and any(t in self.tracks for t in s["queue"]) and not self.p:
@@ -281,7 +300,7 @@ class MusicDemand:
         if recent:
             rows.append({"title": "Recently played", "kind": "album", "entries": [{"album": a} for a in recent]})
         favs = []
-        for f in musiclib.favourites():
+        for f in self.lib.favourites():
             if f in self.albums:
                 favs.append({"album": self.albums[f]})
             elif f in self.artists:
@@ -303,16 +322,7 @@ class MusicDemand:
                 break
             sel = sorted((a for a in albums if g in (a.get("genres") or [])[:2]), key=lambda a: _sort_key(a["title"]))
             rows.append({"title": g, "kind": "album", "entries": [{"album": a} for a in sel]})
-        self.rows = rows
-        for r in rows:
-            n = len(r["entries"])
-            self.cols[r["title"]] = min(keep.get(r["title"], 0), n - 1) if n else 0
-            self.col_x.setdefault(r["title"], _Ease(self.cols[r["title"]]))
-        titles = [r["title"] for r in rows]
-        old = self.row
-        self.row = titles.index(cur_title) if cur_title in titles else min(self.row, max(0, len(rows) - 1))
-        if self.row != old or cur_title not in titles:
-            self.row_y.v = self.row_y.target = self.row
+        return rows
 
     def _entry(self) -> dict | None:
         if not self.rows:
@@ -340,6 +350,9 @@ class MusicDemand:
         w = self.win
         if w.vod.mode:
             w.vod.leave()
+        for other in getattr(w, "audio", ()):
+            if other is not self and other.mode:
+                other.leave()
         if quiet:
             w.vod._quiet_channel()
         w.state.black = False
@@ -363,7 +376,7 @@ class MusicDemand:
         else:
             self._stop_audio()
         self.mode = "home"
-        self.history = musiclib.History()
+        self.history = self.lib.History()
         self._flash()
         self._last_input = time.monotonic()
         if self.cat is None:
@@ -721,7 +734,7 @@ class MusicDemand:
         else:
             fid = pg["artist"]["id"]
             btns = [("play", "▶  Play all"), ("shuffle", "⤮  Shuffle")]
-        btns.append(("fav", "♥  In favourites" if musiclib.is_favourite(fid) else "♡  Add to favourites"))
+        btns.append(("fav", "♥  In favourites" if self.lib.is_favourite(fid) else "♡  Add to favourites"))
         pg["buttons"] = btns
         pg["btn"] = min(pg["btn"], len(btns) - 1)
 
@@ -742,7 +755,7 @@ class MusicDemand:
             elif key == "shuffle":
                 self.play_queue(ids, random.randrange(len(ids)) if ids else 0, title, pg["kind"], src, shuffle=True)
             elif key == "fav":
-                musiclib.set_favourite(fid, not musiclib.is_favourite(fid))
+                self.lib.set_favourite(fid, not self.lib.is_favourite(fid))
                 self._page_buttons()
                 self._build_rows()
             elif key == "artist":
@@ -782,8 +795,8 @@ class MusicDemand:
                 self._page_ok()
             elif action == "menu" and pg["focus"] == "tracks" and pg["tracks"]:
                 t = pg["tracks"][pg["tr"]]
-                on = not musiclib.is_favourite(t["id"])
-                musiclib.set_favourite(t["id"], on)
+                on = not self.lib.is_favourite(t["id"])
+                self.lib.set_favourite(t["id"], on)
                 self._toast(("♥ ADDED TO FAVOURITES" if on else "REMOVED FROM FAVOURITES") + f"  ·  {t['title']}")
             elif action in ("info", "menu"):
                 pass
@@ -969,18 +982,22 @@ class MusicDemand:
         elif action == "menu":
             e = self._entry()
             if e and e.get("cont"):
-                self.history.forget_session()
+                self._forget_cont(e)
                 self._build_rows()
             elif e and (e.get("album") or e.get("artist")):
                 x = e.get("album") or e.get("artist")
-                on = not musiclib.is_favourite(x["id"])
-                musiclib.set_favourite(x["id"], on)
+                on = not self.lib.is_favourite(x["id"])
+                self.lib.set_favourite(x["id"], on)
                 self._toast(("♥ ADDED TO FAVOURITES" if on else "REMOVED FROM FAVOURITES"))
                 self._build_rows()
         else:
             return False
         self.row_y.target = self.row
         return True
+
+    def _forget_cont(self, e: dict) -> None:
+        """MENU on a "Continue listening" tile."""
+        self.history.forget_session()
 
     def _open_entry(self, e: dict, play: bool = True, back: str = "home") -> None:
         if e.get("cont"):
@@ -1027,7 +1044,7 @@ class MusicDemand:
                 ("shuffle", "Shuffle", "On" if self.q and self.q["shuffle"] else "Off"),
                 ("repeat", "Repeat", {"all": "All", "one": "This song", "off": "Off"}.get(s.get("music_repeat", "all"), "All"))]
         if t:
-            rows.append(("fav", "Favourite song", "♥ Yes" if musiclib.is_favourite(t["id"]) else "♡ No"))
+            rows.append(("fav", "Favourite song", "♥ Yes" if self.lib.is_favourite(t["id"]) else "♡ No"))
             if t["album"] in self.albums:
                 rows.append(("album", "Go to the album", self.albums[t["album"]]["title"]))
         if self.win.channels:
@@ -1066,7 +1083,7 @@ class MusicDemand:
                 self._save_setting("music_repeat", v)
             elif key == "fav" and self.p:
                 tid = self.p["track"]["id"]
-                musiclib.set_favourite(tid, not musiclib.is_favourite(tid))
+                self.lib.set_favourite(tid, not self.lib.is_favourite(tid))
             elif key == "album" and action == "enter" and self.p:
                 al = self.albums.get(self.p["track"]["album"])
                 self.panel = None
@@ -1272,7 +1289,7 @@ class MusicDemand:
         return self.images.get(path, width) if path else None
 
     def _header(self, p: QPainter, w: int, h: int, unit: float) -> None:
-        draw_neon(p, "MUSIC", "numbers", int(58 * unit), CYAN, 56 * unit, 26 * unit)
+        draw_neon(p, self.TITLE, "numbers", int(58 * unit), self.TITLE_COLOR, 56 * unit, 26 * unit)
         clock = time.strftime("%-I:%M %p")
         p.setFont(font("text", int(36 * unit)))
         cw = QFontMetricsF(p.font()).horizontalAdvance(clock)
@@ -1362,7 +1379,7 @@ class MusicDemand:
             p.fillRect(r.adjusted(6 * unit, 8 * unit, 6 * unit, 8 * unit), QColor(0, 0, 0, 120))
         if e.get("album"):
             self._album_art(p, r, e["album"], 400 if unit > 1.2 else 300)
-            if musiclib.is_new(e["album"]) and len(self.albums) > 6:
+            if self.lib.is_new(e["album"]) and len(self.albums) > 6:
                 b = QRectF(r.left(), r.top() + 10 * unit, 58 * unit, 26 * unit)
                 p.fillRect(b, QColor(YELLOW))
                 p.setFont(font("text", int(18 * unit)))
@@ -1423,13 +1440,17 @@ class MusicDemand:
         bw = min(w * (1 - HERO_LEFT), top_h * 16 / 9)
         return QRectF(w - bw, 0, bw, top_h)
 
+    def _live_art(self, p: QPainter, r: QRectF) -> None:
+        """What's playing, drawn in a box on the browsing pages (Music: the visualizer)."""
+        self.viz.paint(p, r, self._frame())
+
     def _live(self) -> bool:
         return bool(self.p and self.p.get("mini")) or bool(self.pv and self.pv.get("loaded"))
 
     def _paint_hero(self, p: QPainter, w: int, h: int, unit: float, art: str = "") -> None:
         r = self._hero_rect(w, h)
         if self._live():
-            self.viz.paint(p, r, self._frame())
+            self._live_art(p, r)
             _gradient(p, QRectF(r.left() - 1, 0, r.width() * 0.3, r.height()), True,
                       ((0, BG), (1, QColor(7, 0, 22, 0))))
             _gradient(p, QRectF(r.left(), r.bottom() - r.height() * 0.3, r.width(), r.height() * 0.3 + 1), False,
@@ -1592,32 +1613,32 @@ class MusicDemand:
             return e["track"]["title"]
         return ""
 
-    def _hero_text(self, p: QPainter, w: int, h: int, unit: float, e: dict | None) -> None:
-        x, y, max_w = 80 * unit, 170 * unit, w * 0.5
-        if not e:
-            return
+    def _hero_info(self, e: dict) -> tuple[str, str, str] | None:
+        """(title, details line, text) for the selected tile."""
         if e.get("album"):
             a = e["album"]
-            title, line, text = a["title"], musiclib.album_line(a), a.get("review", "")
-        elif e.get("artist"):
+            return a["title"], self.lib.album_line(a), a.get("review", "")
+        if e.get("artist"):
             a = e["artist"]
-            n = len(a.get("albums") or [])
-            title = a["name"]
-            line = "  ·  ".join(x for x in (f"{n} album" + ("s" if n != 1 else ""), f"{a.get('tracks', 0)} songs",
-                                            *a.get("genres", [])[:2]) if x)
-            text = a.get("bio", "")
-        elif e.get("mix"):
+            return a["name"], self._artist_line(a), a.get("bio", "")
+        if e.get("mix"):
             m = e["mix"]
-            title, line, text = m["title"], m.get("sub", ""), "A mix from your library, shuffled. OK starts it."
-        elif e.get("cont"):
+            return m["title"], m.get("sub", ""), "A mix from your library, shuffled. OK starts it."
+        if e.get("cont"):
             s = e["cont"]
             i = int(s.get("i") or 0)
             cur = self.tracks.get(s["queue"][i]) if i < len(s["queue"]) else None
-            title = s.get("title") or "Continue listening"
-            line = f"Song {i + 1} of {len(s['queue'])}" + (f"  ·  {cur['title']}" if cur else "")
-            text = "OK carries on from where you stopped."
-        else:
+            return (s.get("title") or "Continue listening",
+                    f"Song {i + 1} of {len(s['queue'])}" + (f"  ·  {cur['title']}" if cur else ""),
+                    "OK carries on from where you stopped.")
+        return None
+
+    def _hero_text(self, p: QPainter, w: int, h: int, unit: float, e: dict | None) -> None:
+        x, y, max_w = 80 * unit, 170 * unit, w * 0.5
+        info = self._hero_info(e) if e else None
+        if info is None:
             return
+        title, line, text = info
         px = _fit(title, "text", int(78 * unit), max_w)
         _chrome_text(p, title, px, x, y + px * 0.95)
         y += px * 1.25
@@ -1663,12 +1684,10 @@ class MusicDemand:
         _chrome_text(p, title, px, x, 150 * unit + px * 0.9)
         y = 150 * unit + px * 1.2
         if album:
-            line = musiclib.album_line(album)
+            line = self.lib.album_line(album)
             text = album.get("review", "")
         else:
-            n = len(pg["albums"])
-            line = "  ·  ".join(b for b in (f"{n} album" + ("s" if n != 1 else ""), f"{artist.get('tracks', 0)} songs",
-                                            *artist.get("genres", [])[:2]) if b)
+            line = self._artist_line(artist)
             text = artist.get("bio", "")
         _txt(p, line, int(30 * unit), x, y + 26 * unit, CYAN, max_w=max(200 * unit, max_w))
         y += 56 * unit
@@ -1681,27 +1700,45 @@ class MusicDemand:
         # buttons
         by = max(y + 20 * unit, cr.top() + 250 * unit)
         bx = x
+        p.setFont(font("text", int(30 * unit)))
+        fm = QFontMetricsF(p.font())
+        widths = [fm.horizontalAdvance(label) + 70 * unit for _k, label in pg["buttons"]]
+        total = sum(widths) + 20 * unit * (len(widths) - 1)
+        k = max(0.62, min(1.0, (w - x - 60 * unit) / total)) if total else 1.0     # shrink to fit the row
         for i, (_k, label) in enumerate(pg["buttons"]):
-            p.setFont(font("text", int(30 * unit)))
-            bw = QFontMetricsF(p.font()).horizontalAdvance(label) + 70 * unit
-            _pill(p, QRectF(bx, by, bw, 64 * unit), label, pg["focus"] == "buttons" and pg["btn"] == i, unit)
-            bx += bw + 20 * unit
+            bw = widths[i] * k
+            _pill(p, QRectF(bx, by, bw, 64 * unit * max(0.8, k)), label, pg["focus"] == "buttons" and pg["btn"] == i,
+                  unit)
+            bx += bw + 20 * unit * k
         right = box.left() - 40 * unit if box is not None else w - 80 * unit
         if album:
             self._paint_tracks(p, w, h, unit, dt, cr.bottom() + 50 * unit, right)
         else:
             self._paint_artist_albums(p, w, h, unit, dt, cr.bottom() + 40 * unit, right)
         if box is not None:                     # the music playing, in a box beside the list
-            self.viz.paint(p, box, self._frame())
+            self._live_art(p, box)
             p.setPen(QPen(QColor(0, 240, 255, 160), 2 * unit))
             p.setBrush(Qt.NoBrush)
             p.drawRect(box)
-            t = self.p["track"] if self.p else self.pv["track"]
-            _txt(p, ("❚❚ " if self.p and self.p["paused"] else "♪ ") + f"{t['title']}  ·  {t.get('artist', '')}",
-                 int(22 * unit), box.left(), box.top() - 14 * unit, QColor("#ffffff"), max_w=box.width())
+            _txt(p, self._box_label(), int(22 * unit), box.left(), box.top() - 14 * unit, QColor("#ffffff"),
+                 max_w=box.width())
             if self.p and self.p.get("dur"):
-                _bar(p, QRectF(box.left(), box.bottom() - 5 * unit, box.width(), 5 * unit),
-                     (self._pos() or 0) / self.p["dur"], unit)
+                _bar(p, QRectF(box.left(), box.bottom() - 5 * unit, box.width(), 5 * unit), self._progress(), unit)
+        self._hints(p, w, h, unit, self._page_hint(pg))
+
+    def _box_label(self) -> str:
+        t = self.p["track"] if self.p else self.pv["track"]
+        return ("❚❚ " if self.p and self.p["paused"] else "♪ ") + f"{t['title']}  ·  {t.get('artist', '')}"
+
+    def _progress(self) -> float:
+        return (self._pos() or 0) / self.p["dur"] if self.p and self.p.get("dur") else 0.0
+
+    def _artist_line(self, artist: dict) -> str:
+        n = len(artist.get("albums") or [])
+        return "  ·  ".join(b for b in (f"{n} album" + ("s" if n != 1 else ""), f"{artist.get('tracks', 0)} songs",
+                                        *artist.get("genres", [])[:2]) if b)
+
+    def _page_hint(self, pg: dict) -> str:
         if pg["kind"] == "album":
             hint = ("▲▼ songs    OK play from here" + ("" if self.p else "    MENU ♥ song") if pg["focus"] == "tracks"
                     else "◀▶ choose    OK    ▼ the songs")
@@ -1709,7 +1746,7 @@ class MusicDemand:
             hint = "◀▶ choose    OK open    ▲ buttons" if pg["focus"] == "albums" else "◀▶ choose    OK    ▼ albums"
         hint += "    MENU Now Playing" if self.p else ""
         hint += "    BACK " + ("buttons" if pg["focus"] != "buttons" else "back")
-        self._hints(p, w, h, unit, hint)
+        return hint
 
     def _page_box(self, w: int, h: int, unit: float) -> QRectF:
         bw = w * 0.30
@@ -1757,7 +1794,7 @@ class MusicDemand:
             if t.get("artist") and t["artist"] != pg["album"].get("artist"):
                 title += f"  ·  {t['artist']}"
             _txt(p, title, int(28 * unit), r.left() + 110 * unit, base, col, max_w=r.width() - 360 * unit)
-            if musiclib.is_favourite(t["id"]):
+            if self.lib.is_favourite(t["id"]):
                 _txt(p, "♥", int(26 * unit), r.right() - 210 * unit, base, PINK)
             plays = self.history.count(t["id"])
             if plays:
@@ -1857,7 +1894,7 @@ class MusicDemand:
         if self._live():                       # the visualizer under the keyboard
             vr = QRectF(kx, ky + 7 * (ks + gap) + 20 * unit, cols * (ks + gap) - gap, 0)
             vr.setHeight(max(60 * unit, h - 110 * unit - vr.top()))
-            self.viz.paint(p, vr, self._frame())
+            self._live_art(p, vr)
             p.setPen(QPen(QColor(0, 240, 255, 160), 2 * unit))
             p.setBrush(Qt.NoBrush)
             p.drawRect(vr)
@@ -1897,7 +1934,7 @@ class MusicDemand:
         if res and sr["focus"] == "results":
             e = res[sr["r"]]
             if e.get("album"):
-                info = f"{e['album']['title']}   ·   {musiclib.album_line(e['album'])}"
+                info = f"{e['album']['title']}   ·   {self.lib.album_line(e['album'])}"
             elif e.get("artist"):
                 info = f"{e['artist']['name']}   ·   {len(e['artist'].get('albums') or [])} albums"
             else:
@@ -1963,7 +2000,7 @@ class MusicDemand:
         rep = self.win.settings.get("music_repeat", "all")
         if q.get("kind") != "radio":
             badges.append({"all": "↻ REPEAT", "one": "↻ REPEAT 1", "off": ""}.get(rep, ""))
-        if musiclib.is_favourite(t["id"]):
+        if self.lib.is_favourite(t["id"]):
             badges.append("♥")
         if pl["paused"]:
             badges.insert(0, "❚❚ PAUSED")
@@ -2009,7 +2046,7 @@ class MusicDemand:
         p.setPen(QPen(QColor(PINK), 2 * unit))
         p.setBrush(Qt.NoBrush)
         p.drawRect(panel)
-        _chrome_text(p, "MUSIC OPTIONS", int(44 * unit), x0 + 40 * unit, y0 + 70 * unit)
+        _chrome_text(p, self.PANEL_TITLE, int(44 * unit), x0 + 40 * unit, y0 + 70 * unit)
         y = y0 + 100 * unit
         for i, (key, label, value) in enumerate(rows):
             r = QRectF(x0 + 24 * unit, y, pw - 48 * unit, rh - 8 * unit)

@@ -105,6 +105,7 @@ class TVWindow(QMainWindow):
         self.vod = OnDemand(self)        # On Demand: browse and play the library
         self.renderer.vod = self.vod
         self.mod = MusicDemand(self)     # Music On Demand: browse and play the music library
+        self.renderer.mod = self.mod
         self.abk = BookDemand(self)      # Audiobooks: the same screens, for books
         self.renderer.abk = self.abk
         self.audio = (self.mod, self.abk)
@@ -1251,6 +1252,8 @@ class TVWindow(QMainWindow):
             self.mod.open_home(from_promo=True)
         elif action == "enter" and self.abk.mode == "promo" and not self.digits:
             self.abk.open_from_promo()
+        elif action in ("left", "right") and self.abk.mode == "promo":
+            self.abk.promo_move(-1 if action == "left" else 1)
         elif action == "enter":
             self._commit_digits()
         elif action == "info" and self.channels:

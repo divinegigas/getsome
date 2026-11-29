@@ -3,9 +3,8 @@
 Built on Music On Demand's screens (tv/musicdemand.py): the same rows, pages, search and mini mode, with
 books in place of albums and authors in place of artists. What's different:
 
-  "promo"   the Audiobooks channel (settings.book_channel, default 2): your books one after another with
-            their covers, a short bit of each (from where you are in it, or a few minutes into a new one);
-            OK opens that book
+  "promo"   the Audiobooks channel (settings.book_channel, default 2): a launch page, "Open Audiobooks On
+            Demand?" with your last 6 books; OK opens it, or ◀▶ picks a book and OK carries on with it
   "home"    Continue listening (books part-way through: OK carries straight on), Recently added,
             Favourites, Books, Authors, genres, Finished
   "album"   one book: Resume / Play, Start over, Mark finished, the author, ♥, and its chapters (OK plays
@@ -25,10 +24,9 @@ from __future__ import annotations
 
 import logging
 import math
-import random
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from ..brand import QColor
 
@@ -44,7 +42,6 @@ SPEEDS = (0.8, 0.9, 1.0, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.75, 2.0)
 SLEEPS = (0, 15, 30, 45, 60, 90, -1)          # minutes; -1 = at the end of this chapter
 SAVE_EVERY = 5
 BACK_S, AHEAD_S = 15, 30
-PROMO_SECONDS = 20
 FADE_S = 12                                    # the sleep timer fades the sound out over this long
 
 
@@ -64,7 +61,6 @@ class BookDemand(MusicDemand):
         self.promo: dict | None = None
         self._blurs: dict[str, QImage] = {}
         self.seek_timer = QTimer(win, singleShot=True, timeout=self._commit_seek)
-        self.promo_timer = QTimer(win, singleShot=True, timeout=self._promo_next)
 
     # -------------------------------------------------------------- speed and volume
     def _speed_pref(self) -> float:
@@ -82,7 +78,7 @@ class BookDemand(MusicDemand):
 
     def volume_factor(self) -> float:
         if self.mode == "promo":
-            return 0.85
+            return self._pref("ondemand_music_volume", 14) / 100       # quiet music under the launch page
         if self.pv and not self.p:
             return self._pref("ondemand_preview_volume", 70) / 100
         s = self.sleep
@@ -426,7 +422,6 @@ class BookDemand(MusicDemand):
         self.pv = None
         self.q = None
         self.promo = None
-        self.promo_timer.stop()
         if full:
             self.mode = "play"
         self._start_file(book, file, pos or 0.0)
@@ -482,7 +477,6 @@ class BookDemand(MusicDemand):
             return
         self._save_session()
         self.seek_timer.stop()
-        self.promo_timer.stop()
         self.promo = None
         self.sleep = None
         self._set_speed(1.0)
@@ -497,7 +491,6 @@ class BookDemand(MusicDemand):
         if reason != "error":
             return
         if self.mode == "promo":
-            self.promo_timer.start(800)
             return
         if self.pv and not self.p:
             self.pv = None
@@ -866,6 +859,8 @@ class BookDemand(MusicDemand):
         self._dirty = True
 
     # -------------------------------------------------------------- the Audiobooks channel
+    # A launch page (owner's design, 29 Nov): "Open Audiobooks On Demand?" and the last 6 books listened to.
+    # OK opens Audiobooks On Demand; ◀▶ picks one of the books, and OK then carries straight on with it.
     def start_promo(self) -> None:
         self._enter(quiet=False)
         self.mode = "promo"
@@ -873,140 +868,139 @@ class BookDemand(MusicDemand):
         self.pv = None
         self.page = None
         self._set_speed(1.0)
-        self.promo = {"entries": [], "i": -1, "t0": time.monotonic()}
+        self.promo = {"books": [], "sel": -1, "label": "", "t0": time.monotonic()}
 
         def go():
             if self.mode != "promo":
                 return
-            self.promo["entries"] = self._promo_entries()
-            if not self.promo["entries"]:
-                self.win.video.stop()
-                return
-            self._promo_next(static=False)
+            self.history = self.lib.History()
+            recent = [self.albums[b] for b in self.history.recent() if b in self.albums][:6]
+            if recent:
+                self.promo.update(books=recent, label="YOUR LAST BOOKS")
+            else:
+                new = sorted(self.albums.values(), key=lambda b: -(b.get("added") or 0))[:6]
+                self.promo.update(books=new, label="NEWEST BOOKS")
+            self._launch_music()
         if self.cat is None:
             self.load_catalog(then=go)
         else:
             go()
 
-    def _promo_entries(self) -> list[dict]:
-        out, seen = [], set()
-        for bid in self.history.in_progress()[:4]:
-            b = self.albums.get(bid)
-            if b:
-                out.append({"book": b, "label": "CONTINUE LISTENING"})
-                seen.add(bid)
-        new = sorted((b for b in self.albums.values() if b.get("added")), key=lambda b: -b["added"])
-        for b in new[:5]:
-            if b["id"] not in seen:
-                out.append({"book": b, "label": "NEW AUDIOBOOK" if booklib.is_new(b) else "IN THE LIBRARY"})
-                seen.add(b["id"])
-        rest = [b for b in self.albums.values() if b["id"] not in seen]
-        random.shuffle(rest)
-        out += [{"book": b, "label": "IN THE LIBRARY"} for b in rest[:max(0, 10 - len(out))]]
-        return out[:10]
+    def _launch_music(self) -> None:
+        """The quiet browsing music from On Demand (Settings → On Demand → Browsing music), under the page."""
+        from .. import assets_gen
 
-    def _promo_next(self, static: bool = True) -> None:
-        pr = self.promo
-        if self.mode != "promo" or not pr or not pr["entries"]:
+        playlist = [str(x) for x in assets_gen.guide_playlist()] if self._pref("ondemand_music_volume", 14) > 0 else []
+        if not playlist:
+            self.win.video.stop()
             return
-        pr["i"] = (pr["i"] + 1) % len(pr["entries"])
-        pr["t0"] = time.monotonic()
-        e = pr["entries"][pr["i"]]
-        b = e["book"]
-        tracks = self._album_tracks(b)
-        if static:
-            self._flash(320)
-        if tracks:
-            if e["label"] == "CONTINUE LISTENING":
-                i, pos = self.history.place(b["id"])
-                pos = max(0.0, pos - 30)
-            else:                                   # a few minutes in: past the opening credits
-                i, pos = 0, min(300.0, (tracks[0].get("dur") or 0) * 0.2)
-            i = min(i, len(tracks) - 1)
-            self.win._apply_volume()
-            self.win.video.load(tracks[i]["path"], start=pos if pos > 1 else None)
-        self.promo_timer.start(PROMO_SECONDS * 1000)
+        self.win._apply_volume()
+        self.win.video.load_playlist(playlist, shuffle=True)
+        self.win.video.set_muted(False)
+
+    def promo_move(self, d: int) -> None:
+        """◀▶ on the channel: the "open" button (-1) or one of the books."""
+        pr = self.promo
+        if not pr:
+            return
+        pr["sel"] = max(-1, min(len(pr["books"]) - 1, pr["sel"] + d))
+        self._dirty = True
 
     def promo_selected(self) -> dict | None:
         pr = self.promo
-        if not pr or not pr["entries"] or pr["i"] < 0:
+        if not pr or pr["sel"] < 0 or pr["sel"] >= len(pr["books"]):
             return None
-        return pr["entries"][pr["i"]]["book"]
+        return pr["books"][pr["sel"]]
 
     def open_from_promo(self) -> None:
-        """OK on the Audiobooks channel: that book's page."""
+        """OK on the Audiobooks channel: Audiobooks On Demand (or straight back into the book picked)."""
         b = self.promo_selected()
-        self.promo_timer.stop()
         self.promo = None
         self.open_home()
         if b is not None:
-            self.open_album(self.albums.get(b["id"], b))
+            self.play_book(self.albums.get(b["id"], b))
 
     def _paint_promo(self, p: QPainter, w: int, h: int) -> None:
         unit = h / 1080
         full = QRectF(0, 0, w, h)
-        pr = self.promo
-        e = pr["entries"][pr["i"]] if pr and pr["entries"] and pr["i"] >= 0 else None
-        if e is None:
-            p.fillRect(full, BG)
-            draw_neon(p, self.TITLE, "numbers", int(110 * unit), self.TITLE_COLOR, w / 2, h * 0.36, "cm")
-            msg = self.note or ("No audiobooks yet." if self.cat is not None else "Loading…")
-            if self._scanning:
-                msg = getattr(self, "scan_note", "Reading your audiobook folders…")
-            draw_neon(p, msg, "text", int(36 * unit), PINK, w / 2, h * 0.55, "cm")
-            self._dirty = True
-            return
-        b = e["book"]
-        blur = self._blurred(b.get("art", ""))
+        pr = self.promo or {"books": [], "sel": -1, "label": ""}
+        books = pr["books"]
+        sel = pr["sel"]
+        focus = books[sel] if 0 <= sel < len(books) else (books[0] if books else None)
+        blur = self._blurred((focus or {}).get("art", ""))
         if blur is not None:
             p.save()
             p.setRenderHint(QPainter.SmoothPixmapTransform)
-            g = 1.2 + 0.05 * math.sin(time.monotonic() * 0.05)
-            _cover(p, blur, QRectF(w / 2 - w * g / 2, h / 2 - h * g / 2, w * g, h * g))
+            t = time.monotonic()
+            g = 1.2 + 0.05 * math.sin(t * 0.05)
+            _cover(p, blur, QRectF(w / 2 - w * g / 2 + w * 0.03 * math.sin(t * 0.021),
+                                   h / 2 - h * g / 2 + h * 0.03 * math.cos(t * 0.017), w * g, h * g))
             p.restore()
         else:
             _gradient(p, full, False, ((0, QColor(40, 10, 70)), (1, QColor(8, 0, 24))))
-        p.fillRect(full, QColor(4, 0, 14, 170))
-        a = min(1.0, (time.monotonic() - pr["t0"]) / 0.6)
-        side = h * 0.56
-        cr = QRectF(w * 0.08, h * 0.12, side, side)
-        p.save()
-        p.setOpacity(a)
-        p.fillRect(cr.adjusted(14 * unit, 18 * unit, 14 * unit, 18 * unit), QColor(0, 0, 0, 160))
-        self._album_art(p, cr, b, 640)
-        p.restore()
+        p.fillRect(full, QColor(4, 0, 14, 185))
         draw_neon(p, self.TITLE, "numbers", int(54 * unit), self.TITLE_COLOR, 56 * unit, 30 * unit)
-        x = cr.right() + 70 * unit
-        max_w = w - x - 90 * unit
-        y = cr.top() + 20 * unit
-        _txt(p, e["label"], int(30 * unit), x, y + 20 * unit, YELLOW)
-        y += 50 * unit
-        px = _fit(b["title"], "text", int(76 * unit), max_w)
-        for ln in _wrap(b["title"], px, max_w, 2):
-            _chrome_text(p, ln, px, x, y + px * 0.95)
-            y += px * 1.15
-        _txt(p, self.lib.album_line(b), int(32 * unit), x, y + 36 * unit, CYAN, max_w=max_w)
-        y += 70 * unit
-        if e["label"] == "CONTINUE LISTENING" and b.get("dur"):
-            at = self.history.at(b["id"])
-            _bar(p, QRectF(x, y, max_w, 8 * unit), at / b["dur"], unit)
-            _txt(p, self._left(b), int(26 * unit), x, y + 40 * unit, DIM)
-            y += 70 * unit
-        tpx = int(28 * unit)
-        p.setFont(font("text", tpx))
-        for ln in _wrap(b.get("description") or "", tpx, max_w, 4):
-            p.setPen(QColor(235, 230, 255))
-            p.drawText(QPointF(x, y + tpx), ln)
-            y += tpx * 1.4
-        msg = "OK  open this book"
-        p.setFont(font("text", int(32 * unit)))
-        mw = QFontMetricsF(p.font()).horizontalAdvance(msg) + 60 * unit
-        box = QRectF(w - mw - 80 * unit, h - 150 * unit, mw, 70 * unit)
+        clock = time.strftime("%-I:%M %p")
+        p.setFont(font("text", int(36 * unit)))
+        cw = QFontMetricsF(p.font()).horizontalAdvance(clock)
+        _txt(p, clock, int(36 * unit), w - 60 * unit - cw, 74 * unit, YELLOW)
+        if self.cat is not None and not self.albums:
+            msg = self.note or "No audiobooks yet."
+            if self._scanning:
+                msg = getattr(self, "scan_note", "Reading your audiobook folders…")
+            draw_neon(p, msg, "text", int(36 * unit), PINK, w / 2, h * 0.5, "cm")
+            self._dirty = True
+            return
+        # the question
+        q = "Open Audiobooks On Demand?"
+        px = _fit(q, "text", int(80 * unit), w * 0.8)
+        p.setFont(font("text", px))
+        qw = QFontMetricsF(p.font()).horizontalAdvance(q)
+        _chrome_text(p, q, px, (w - qw) / 2, 230 * unit)
+        msg = "OK  Open Audiobooks"
+        p.setFont(font("text", int(36 * unit)))
+        mw = QFontMetricsF(p.font()).horizontalAdvance(msg) + 80 * unit
+        box = QRectF((w - mw) / 2, 290 * unit, mw, 78 * unit)
         path = QPainterPath()
-        path.addRoundedRect(box, 35 * unit, 35 * unit)
-        pulse = 0.5 + 0.5 * math.sin(time.monotonic() * 3)
-        p.fillPath(path, QColor(255, 43, 214, int(150 + 80 * pulse)))
+        path.addRoundedRect(box, 39 * unit, 39 * unit)
+        on = sel < 0
+        pulse = 0.5 + 0.5 * math.sin(time.monotonic() * 3) if on else 0
+        p.fillPath(path, QColor(255, 43, 214, int(150 + 80 * pulse)) if on else QColor(20, 4, 46, 200))
+        p.setPen(QPen(QColor(255, 255, 255, 220) if on else QColor(0, 240, 255, 150), (3 if on else 1.5) * unit))
+        p.drawPath(path)
         p.setPen(QColor("#ffffff"))
         p.drawText(box, Qt.AlignCenter, msg)
-        left = PROMO_SECONDS - (time.monotonic() - pr["t0"])
-        _bar(p, QRectF(0, h - 6 * unit, w * max(0.0, 1 - left / PROMO_SECONDS), 6 * unit), 1.0, unit)
+        # the last six books
+        if books:
+            n = len(books)
+            ts = min(250 * unit, (w - 160 * unit - 40 * unit * (n - 1)) / max(n, 6))
+            gap = 40 * unit
+            total = n * ts + (n - 1) * gap
+            x0 = (w - total) / 2
+            y0 = 470 * unit
+            p.setFont(font("text", int(30 * unit)))
+            lw = QFontMetricsF(p.font()).horizontalAdvance(pr["label"])
+            _txt(p, pr["label"], int(30 * unit), (w - lw) / 2, y0 - 26 * unit, DIM)
+            for i, b in enumerate(books):
+                r = QRectF(x0 + i * (ts + gap), y0, ts, ts)
+                if i != sel:
+                    self._tile(p, r, {"album": b}, False, unit)
+                _txt(p, b["title"], int(22 * unit), r.left(), r.bottom() + (36 if i == sel else 30) * unit,
+                     QColor("#ffffff") if i == sel else DIM, max_w=ts)
+                left = self._left(b) if self.history.started(b["id"]) else ("✓ Finished" if self.history.done(b["id"]) else "")
+                if left:
+                    _txt(p, left, int(19 * unit), r.left(), r.bottom() + (62 if i == sel else 56) * unit,
+                         CYAN if i == sel else QColor(120, 110, 180), max_w=ts)
+            if 0 <= sel < n:
+                r = QRectF(x0 + sel * (ts + gap), y0, ts, ts)
+                self._tile(p, r, {"album": books[sel]}, True, unit)
+        if 0 <= sel < len(books):
+            b = books[sel]
+            verb = "carry on with" if self.history.started(b["id"]) else "listen to"
+            hint = f"OK  {verb} “{b['title']}”    ◀▶ choose    ▲▼ channels"
+        else:
+            hint = "OK  open Audiobooks On Demand    ◀▶ pick one of your books    ▲▼ channels"
+        p.setFont(font("text", int(28 * unit)))
+        hw = QFontMetricsF(p.font()).horizontalAdvance(hint)
+        _txt(p, hint, int(28 * unit), max(60 * unit, (w - hw) / 2), h - 50 * unit, YELLOW, max_w=w - 120 * unit)
+        self._dirty = True

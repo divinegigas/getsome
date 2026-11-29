@@ -359,6 +359,10 @@ class History:
         return [k for k, v in sorted(self.books.items(), key=lambda kv: -kv[1].get("t", 0))
                 if not v.get("done") and (v.get("at") or 0) > 5 and k not in self.hidden]
 
+    def recent(self) -> list[str]:
+        """Every book listened to, the most recent first (finished ones too)."""
+        return [k for k, _v in sorted(self.books.items(), key=lambda kv: -kv[1].get("t", 0))]
+
     def finished(self) -> list[str]:
         return [k for k, v in sorted(self.books.items(), key=lambda kv: -kv[1].get("t", 0)) if v.get("done")]
 

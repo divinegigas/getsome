@@ -846,8 +846,14 @@ OK pause; ◀ back 15 s / ▶ ahead 30 s (quick repeats go 2× then 4× further,
 to 1× whenever Audiobooks isn't playing a book), sleep timer (15–90 min or end of chapter; fades out over 12 s,
 pauses, saves), chapters (opens the book page on them), mark finished, return to cable. Place saved every 5 s,
 on pause, seeks and leaving; resuming starts 3 s back. End of the last file → "THE END", marked finished.
-Channel 2: each book for 20 s (in progress: from 30 s before your place; others a few minutes in), cover + blurred
-backdrop, description; OK opens that book. Previews on home: from your place or past the opening credits, 30 s.
+**Channel 2 is a launch page** (owner's fix request, 29 Nov: "it should ask if we want to launch into audiobooks on
+demand and show the last 6 books we have listened to"): "Open Audiobooks On Demand?" with an OK pill, and the last 6
+books listened to (`History.recent()`, finished ones too; "Newest books" when nothing was listened to yet) over the
+first book's blurred cover, with On Demand's quiet browsing music. OK opens Audiobooks On Demand; ◀▶ (routed by
+`TVWindow._handle` to `abk.promo_move`) picks a book and OK carries straight on with it.
+**Bug fixed the same day**: adding Audiobooks dropped `self.renderer.mod = self.mod` in `TVWindow.__init__`, so Music
+played but drew nothing (black screen). Lesson: after touching TV glue, check **pixels** of every built-in channel
+(the sandbox test only checked modes). Previews on home: from your place or past the opening credits, 30 s.
 Cable box: `book_catalog` head-end call (as Music), `book_channel` in `info`, book folders allowed for `/f/`; each box
 keeps its own places (**no sync between PC and box yet**: an obvious next step for audiobooks).
 Tested in the sandbox: a folder book (3 mp3 chapters, cover.jpg, desc.txt, narrator tag) and an .m4b with 3 embedded

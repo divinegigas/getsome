@@ -104,10 +104,11 @@ class MainWindow(QMainWindow):
                                "only the channels that use them. In-order shows keep their place.")
         recheck_btn.clicked.connect(self.recheck_files)
         ll.addWidget(recheck_btn)
-        tidy = button("Clean up channels…")
-        tidy.setToolTip("Fix broken, leftover, empty or duplicate-number channels")
-        tidy.clicked.connect(self.cleanup)
-        ll.addWidget(tidy)
+        mark = button("Mark for deletion…")
+        mark.setToolTip("Tick the channels you want gone and delete them in one go.\n"
+                        "Your shows and films are never touched.")
+        mark.clicked.connect(self.delete_channels)
+        ll.addWidget(mark)
         body.addWidget(left)
 
         # editor / empty state
@@ -389,48 +390,47 @@ class MainWindow(QMainWindow):
                                     f"{len(dlg.created)} channels were added. They go on the air once they're "
                                     "built: press “Build all changed” when you're ready.")
 
-    def remove_all(self) -> None:
+    def delete_channels(self) -> None:
         from PySide6.QtWidgets import QProgressDialog
 
         from .. import cleanup
+        from .dialogs import DeleteChannelsDialog
 
         if not self.channels:
-            QMessageBox.information(self, "Remove all channels", "There are no channels to remove.")
+            QMessageBox.information(self, "Mark for deletion", "There are no channels to delete.")
             return
         if self.tv_proc and self.tv_proc.poll() is None:
-            QMessageBox.information(self, "Remove all channels", "Close TV mode first, then try again.")
+            QMessageBox.information(self, "Mark for deletion", "Close TV mode first, then try again.")
             return
-        box = QMessageBox(QMessageBox.Warning, "Remove all channels",
-                          f"Remove all {len(self.channels)} channels and start fresh?", parent=self)
-        box.setInformativeText("Every channel, its schedule and its time blocks are deleted, and this can't be "
-                               "undone. Your shows, movies, settings and PIN are not touched. You can make new "
-                               "channels afterwards, for example with “Auto-create channels…”.")
-        yes = box.addButton("Remove all channels", QMessageBox.DestructiveRole)
-        no = box.addButton("Cancel", QMessageBox.RejectRole)
-        box.setDefaultButton(no)
-        box.exec()
-        if box.clickedButton() is not yes:
+        pick = DeleteChannelsDialog(self.channels, self)
+        if pick.exec() != QDialog.Accepted or not pick.chosen():
             return
-        dlg = QProgressDialog("Removing channels…", None, 0, len(self.channels), self)
-        dlg.setWindowTitle("Remove all channels")
+        chosen = pick.chosen()
+        dlg = QProgressDialog("Deleting channels…", None, 0, len(chosen), self)
+        dlg.setWindowTitle("Mark for deletion")
         dlg.setMinimumDuration(0)
         dlg.setWindowModality(Qt.WindowModal)
 
         def step(i, n, name):
             dlg.setMaximum(n)
             dlg.setValue(i)
-            dlg.setLabelText(f"Removing {name}…")
+            dlg.setLabelText(f"Deleting {name}…")
             QApplication.processEvents()
 
         try:
-            n = cleanup.remove_all(self.channels, step)
+            n = cleanup.remove_channels(chosen, self.channels, step)
         finally:
             dlg.close()
         self.channels = model.load()
         self._refresh_list()
-        self._select(-1)
-        QMessageBox.information(self, "Remove all channels",
-                                f"Removed {n} channel{'s' if n != 1 else ''}. You're starting fresh.")
+        self.list.setCurrentRow(0 if self.channels else -1)
+        self._select(self.list.currentRow())
+        left = len(self.channels)
+        QMessageBox.information(self, "Mark for deletion",
+                                f"Deleted {n} channel{'s' if n != 1 else ''}. "
+                                + (f"{left} channel{'s are' if left != 1 else ' is'} left." if left else
+                                   "You're starting fresh: make new channels with “+ New channel” or "
+                                   "“Auto-create channels…”."))
 
     def rebuild_all(self) -> None:
         chans = [c for c in self.channels if c.has_content]

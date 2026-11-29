@@ -154,6 +154,36 @@ def remove_leftovers_on(number: int, channels: list[model.Channel], log=_log.inf
             _drop_conf(conf.get("network_name", _f.stem), log)
 
 
+def remove_channels(chosen: list[model.Channel], channels: list[model.Channel], progress=None,
+                    log=_log.info) -> int:
+    """Delete the chosen channels (schedule, FS42 config, link folders, commercial pool); the rest
+    stay as they are. Choosing every channel is the full fresh start (remove_all, which also sweeps
+    up leftovers). progress(i, n, name) is called before each. Returns how many were removed."""
+    from . import builder
+    from . import channel_writer as cw
+
+    if {c.name for c in chosen} >= {c.name for c in channels}:
+        return remove_all(channels, progress, log)
+    done = 0
+    for i, ch in enumerate(chosen):
+        if progress:
+            progress(i, len(chosen), ch.name)
+        pool = cw.ads_dir(model.Channel(0, ch.built_name or ch.name))
+        builder.remove_channel(ch, channels, log)
+        if pool.is_dir() and not pool.is_symlink():      # its commercial pool: symlinks + json only
+            for f in pool.iterdir():
+                if f.is_symlink() or f.suffix == ".json":
+                    f.unlink()
+            try:
+                pool.rmdir()
+            except OSError:
+                pass
+        log(f"removed channel {ch.number} “{ch.name}”")
+        done += 1
+    model.save(channels)
+    return done
+
+
 def remove_all(channels: list[model.Channel], progress=None, log=_log.info) -> int:
     """Fresh start: delete every channel (schedule, FS42 config, link folders, commercial pool).
     The owner's media, settings, library scans and generated runtime media are kept.

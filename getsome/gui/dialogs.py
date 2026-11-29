@@ -1125,9 +1125,9 @@ class SettingsDialog(QDialog):
             row.addWidget(rc)
             lay.addLayout(row)
             row = QHBoxLayout()
-            row.addWidget(QLabel("Start fresh: delete every channel (your media and settings are kept)"), 1)
-            ra = button("Remove all channels…", "danger")
-            ra.clicked.connect(lambda: (self._save_settings(), self.accept(), parent.remove_all()))
+            row.addWidget(QLabel("Delete some or all channels (your media and settings are kept)"), 1)
+            ra = button("Mark for deletion…", "danger")
+            ra.clicked.connect(lambda: (self._save_settings(), self.accept(), parent.delete_channels()))
             row.addWidget(ra)
             lay.addLayout(row)
 
@@ -1414,3 +1414,85 @@ class CleanupDialog(QDialog):
     def _done(self, lines: list[str]) -> None:
         self.changed = True
         self.log.setText("Done.\n" + "\n".join("•  " + ln for ln in lines))
+
+
+class DeleteChannelsDialog(QDialog):
+    """Tick the channels to delete ("Mark for deletion…"), with Select all / Select none."""
+
+    def __init__(self, channels: list[model.Channel], parent=None):
+        from PySide6.QtWidgets import QScrollArea, QWidget
+
+        super().__init__(parent)
+        self.channels = sorted(channels, key=lambda c: c.number)
+        self.setWindowTitle("Mark for deletion")
+        self.setMinimumSize(560, 520)
+        lay = QVBoxLayout(self)
+        lay.addWidget(theme.ChromeLabel("MARK FOR DELETION", 26))
+        lay.addWidget(hint("Tick the channels to delete. Your shows, films and settings are never touched, "
+                           "and you can build new channels afterwards."))
+        body = QWidget()
+        body.setObjectName("deleteBody")
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(4, 4, 4, 4)
+        self.boxes: list[tuple[QCheckBox, model.Channel]] = []
+        for ch in self.channels:
+            cb = QCheckBox(f"{ch.number}   {ch.name}   ·  {ch.content_text}")
+            cb.setStyleSheet("QCheckBox { padding: 6px 0; }")
+            cb.toggled.connect(self._update)
+            bl.addWidget(cb)
+            self.boxes.append((cb, ch))
+        bl.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setObjectName("deleteScroll")
+        scroll.setStyleSheet("QScrollArea#deleteScroll, QWidget#deleteBody { background: transparent; }")
+        scroll.setWidget(body)
+        lay.addWidget(scroll, 1)
+
+        row = QHBoxLayout()
+        all_ = button("Select all")
+        all_.clicked.connect(lambda: self._set_all(True))
+        none = button("Select none")
+        none.clicked.connect(lambda: self._set_all(False))
+        row.addWidget(all_)
+        row.addWidget(none)
+        row.addStretch(1)
+        cancel = button("Cancel")
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        self.go = button("Delete", "danger")
+        self.go.clicked.connect(self._confirm)
+        row.addWidget(self.go)
+        lay.addLayout(row)
+        self._update()
+
+    def chosen(self) -> list[model.Channel]:
+        return [ch for cb, ch in self.boxes if cb.isChecked()]
+
+    def _set_all(self, on: bool) -> None:
+        for cb, _ch in self.boxes:
+            cb.setChecked(on)
+
+    def _update(self, *_a) -> None:
+        n = len(self.chosen())
+        self.go.setEnabled(n > 0)
+        self.go.setText(f"Delete {n} channel{'s' if n != 1 else ''}" if n else "Delete")
+
+    def _confirm(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        chosen = self.chosen()
+        n = len(chosen)
+        names = "\n".join(f"•  {c.number} {c.name}" for c in chosen[:12]) + ("\n…" if n > 12 else "")
+        box = QMessageBox(QMessageBox.Warning, "Mark for deletion",
+                          f"Delete {'all ' if n == len(self.channels) else ''}{n} channel{'s' if n != 1 else ''}?",
+                          parent=self)
+        box.setInformativeText(f"{names}\n\nTheir schedules and time blocks are deleted, and this can't be undone. "
+                               "Your shows, films, settings and PIN are not touched.")
+        yes = box.addButton(f"Delete {n} channel{'s' if n != 1 else ''}", QMessageBox.DestructiveRole)
+        no = box.addButton("Cancel", QMessageBox.RejectRole)
+        box.setDefaultButton(no)
+        box.exec()
+        if box.clickedButton() is yes:
+            self.accept()

@@ -124,7 +124,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
   with the channel you came from, with a static burst between channels. It is stopped (`stop_preview`)
   as soon as you leave the guide, so outside the guide only the current channel decodes. The guide
   grid now starts lower (shorter), with smaller rows, and scrolls at 22 px/s (was 38).
-- **Clean up channels…** (channel list, and Settings → Maintenance; `cleanup.py`): finds leftover FS42
+- **Clean up channels…** (Settings → Maintenance only since 29 Nov; `cleanup.py`): finds leftover FS42
   configs not in the channel list (the cause of a "second channel 9" after a failed first build and a
   rename), channels whose build never finished, empty channels, and duplicate/guide-clashing numbers;
   fixes the ticked ones. Builds now drop leftover configs on the same number first, and a failed
@@ -444,9 +444,11 @@ Fix: Settings → Remote control → "Fix the OK button…" runs `remote_helper.
 "Remove the fix" deletes it. Nothing typed is stored. Receivers that don't report scancodes can't be
 remapped this way (the dialog says so). Tested with a fake event device; untested on the real remote.
 
-**Remove all channels (22 Nov)**: Settings → Maintenance → "Remove all channels…" (danger button; closes
-Settings, then `MainWindow.remove_all`). Refuses while TV mode runs; confirmation box with Cancel as default
-and a "Remove all channels" button. `cleanup.remove_all` removes every channel via `builder.remove_channel`
+**Mark for deletion… (29 Nov; replaced "Remove all channels…" of 22 Nov)**: channel-list button (where
+"Clean up channels…" was) and Settings → Maintenance. `DeleteChannelsDialog`: a tick box per channel, Select
+all / Select none, "Delete N channels" (danger), then a confirmation box with Cancel as default.
+`MainWindow.delete_channels` refuses while TV mode runs. `cleanup.remove_channels` removes the ticked ones
+(`builder.remove_channel` + their commercial pool); ticking every channel runs `cleanup.remove_all`, which removes every channel via `builder.remove_channel`
 (FS42 `-x` + conf + link folders), then leftover Neon Cable 42 confs, then the per-channel commercial pools
 (`fs42/ads/<slug>`, symlinks + json) and empty catalog folders, with a progress dialog. Media, settings,
 library caches and runtime media are kept.

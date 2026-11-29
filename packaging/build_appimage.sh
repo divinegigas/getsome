@@ -60,8 +60,11 @@ if [ ! -x "$PAYLOAD/usr/python/bin/python3" ]; then
   log "ffmpeg, ffprobe, libmpv and the libraries they need"
   cp "$(command -v ffmpeg)" "$(command -v ffprobe)" "$PAYLOAD/usr/bin/"
   cp -L /usr/lib/x86_64-linux-gnu/libmpv.so.2 "$PAYLOAD/usr/lib/"
-  # never bundle: glibc, graphics drivers and their loaders, X11/Wayland, sound servers (always on the
-  # host, and bundling them breaks things): the AppImage project's list plus a few of our own
+  # never bundle: glibc, graphics drivers and their loaders, core X11 (libX11, libxcb, listed in
+  # excludelist)/Wayland, sound servers (always on the host, and bundling them breaks things): the
+  # AppImage project's list plus a few of our own. The smaller X11 extension libraries (libXpresent,
+  # libXss, libXv, libXrandr, libxcb-shm...) ARE bundled: a fresh Fedora laptop lacked libXpresent, so
+  # libmpv wouldn't load and TV mode died at once (29 Nov).
   EXCL="$(grep -v '^#' "$HERE/excludelist" | sed 's/#.*//' | awk 'NF{print $1}')
 libvulkan.so.1
 libva.so.2
@@ -85,7 +88,7 @@ libsystemd.so.0
 libudev.so.1
 libcap.so.2
 libz.so.1"
-  excluded() { local b; b="$(basename "$1")"; grep -qxF "$b" <<<"$EXCL" || [[ "$b" == libpulsecommon* ]] || [[ "$b" == ld-linux* || "$b" == libc.so* || "$b" == libm.so* || "$b" == libpthread* || "$b" == libdl.so* || "$b" == librt.so* || "$b" == libGL* || "$b" == libEGL* || "$b" == libX* || "$b" == libxcb* ]]; }
+  excluded() { local b; b="$(basename "$1")"; grep -qxF "$b" <<<"$EXCL" || [[ "$b" == libpulsecommon* ]] || [[ "$b" == ld-linux* || "$b" == libc.so* || "$b" == libm.so* || "$b" == libpthread* || "$b" == libdl.so* || "$b" == librt.so* || "$b" == libGL* || "$b" == libEGL* ]]; }
   todo=("$PAYLOAD/usr/bin/ffmpeg" "$PAYLOAD/usr/bin/ffprobe" "$PAYLOAD/usr/lib/libmpv.so.2")
   declare -A seen=()
   while [ ${#todo[@]} -gt 0 ]; do

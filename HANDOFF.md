@@ -324,8 +324,12 @@ built one). The setup window threw away TV mode's output, so now `_start_tv` wri
 run before is kept as `tv.log.1`), and if TV mode exits with an error (anything but 0, EXIT_TO_DESKTOP, or
 -15 from Settings restarting it) the setup window shows "TV mode stopped" with the log's last lines.
 `EXIT_TO_DESKTOP` moved to `tv/__init__.py`: reading it from `tv/app.py` loaded libmpv, so a broken libmpv
-crashed the setup window as well. **Waiting on the laptop's tv.log.** Suspects: the AppImage's bundled
-libmpv/GL on Intel graphics (the first AppImage TV mode on a non-AMD PC).
+crashed the setup window as well. **Cause found** (the laptop's log): `OSError: libXpresent.so.1: cannot open
+shared object file`. `build_appimage.sh` skipped every `libX*`/`libxcb*` library, but only core X11 (libX11,
+libX11-xcb, libxcb, xcb-dri2/3: in `excludelist`) is on every desktop; the PCs that worked had mpv installed,
+which brought the rest. Now the smaller X11 extension libraries libmpv/ffmpeg use (libXpresent, libXss, libXv,
+libXrandr, libXi, libXcursor, libxcb-shm/-shape/-render/-xfixes...) are bundled, like the AppImage project
+does. Checked in the sandbox: they're bundled and libmpv loads from them. **Waiting on the laptop's test.**
 
 **Sharing service robustness (23 Nov, owner report: after the last updates the PCs can't see each other)**:
 not reproduced in the sandbox (real path via getsome.sh + venv: enable → ensure_current → self-restart all

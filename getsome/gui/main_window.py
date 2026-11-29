@@ -575,7 +575,21 @@ class MainWindow(QMainWindow):
 
     def _start_tv(self) -> None:
         env = dict(os.environ, GETSOME_FROM_SETUP="1")
-        self.tv_proc = subprocess.Popen([sys.executable, "-m", "getsome", "tv"], cwd=str(paths.APP_DIR.parent), env=env)
+        # TV mode's messages go to logs/tv.log (the last run's stays as tv.log.1), so a crash can be shown
+        # here and looked at later, without a terminal
+        log = paths.data_dir() / "logs" / "tv.log"
+        out = subprocess.DEVNULL
+        try:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            if log.exists():
+                log.replace(log.with_name("tv.log.1"))
+            out = open(log, "wb")
+        except OSError:
+            pass
+        self.tv_proc = subprocess.Popen([sys.executable, "-m", "getsome", "tv"], cwd=str(paths.APP_DIR.parent), env=env,
+                                        stdout=out, stderr=subprocess.STDOUT)
+        if out is not subprocess.DEVNULL:
+            out.close()                  # the TV process has its own copy
         if not hasattr(self, "tv_timer"):
             from PySide6.QtCore import QTimer
 
@@ -587,7 +601,7 @@ class MainWindow(QMainWindow):
         if self.tv_proc is None or self.tv_proc.poll() is None:
             return
         self.tv_timer.stop()
-        from ..tv.app import EXIT_TO_DESKTOP
+        from ..tv import EXIT_TO_DESKTOP
 
         if self.tv_proc.returncode == EXIT_TO_DESKTOP:
             self.close()
@@ -595,6 +609,23 @@ class MainWindow(QMainWindow):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        if self.tv_proc.returncode not in (0, -15):     # -15: closed by us (Settings restarts TV mode)
+            self._tv_crashed(self.tv_proc.returncode)
+
+    def _tv_crashed(self, rc: int) -> None:
+        """TV mode closed on its own with an error: say so, with the last lines of its log."""
+        log = paths.data_dir() / "logs" / "tv.log"
+        try:
+            lines = log.read_text(errors="replace").splitlines()
+        except OSError:
+            lines = []
+        noise = ("ALSA lib", "pw.conf", "Cannot load libcuda")
+        tail = "\n".join([l for l in lines if not l.startswith(noise)][-15:]) or "(it didn't say why)"
+        box = QMessageBox(QMessageBox.Warning, "TV mode stopped",
+                          "TV mode closed because of a problem (code {}).\n\nIts messages are saved in:\n{}\n\n"
+                          "Send the details below (or that file) to get it fixed.".format(rc, log), parent=self)
+        box.setDetailedText(tail)
+        box.exec()
 
     def closeEvent(self, ev):
         model.save(self.channels)

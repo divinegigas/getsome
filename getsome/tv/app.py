@@ -55,7 +55,7 @@ BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE)
 CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until this much is left
 
 
-EXIT_TO_DESKTOP = 10        # exit code: the setup window (if it started us) closes too
+from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 
 
 class TVWindow(QMainWindow):

@@ -317,6 +317,16 @@ address works at home and away (Tailscale on on both). Older apps ignore the new
 without Tailscale, hello JSON, the pairing window. **Untested: the Android build (GitHub only) and a real tailnet.**
 If a box can't reach the Tailscale address, check that the PC's firewall zone for `tailscale0` allows port 4242.
 
+**TV mode crashing silently (29 Nov, owner report: new Fedora laptop cable box, AppImage, "Watch TV does
+nothing")**: no warning, so the head-end answered `cablebox.hello` and TV mode itself died. Not reproduced
+in the sandbox (git copy, a test head-end and box on one machine: TV starts on every built-in channel and a
+built one). The setup window threw away TV mode's output, so now `_start_tv` writes it to `logs/tv.log` (the
+run before is kept as `tv.log.1`), and if TV mode exits with an error (anything but 0, EXIT_TO_DESKTOP, or
+-15 from Settings restarting it) the setup window shows "TV mode stopped" with the log's last lines.
+`EXIT_TO_DESKTOP` moved to `tv/__init__.py`: reading it from `tv/app.py` loaded libmpv, so a broken libmpv
+crashed the setup window as well. **Waiting on the laptop's tv.log.** Suspects: the AppImage's bundled
+libmpv/GL on Intel graphics (the first AppImage TV mode on a non-AMD PC).
+
 **Sharing service robustness (23 Nov, owner report: after the last updates the PCs can't see each other)**:
 not reproduced in the sandbox (real path via getsome.sh + venv: enable → ensure_current → self-restart all
 answer on 4242). Hardening: `serve` logs to `logs/headend.log` (rotating; `enable()` also sends the

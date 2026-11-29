@@ -86,7 +86,9 @@ def find_issues(channels: list[model.Channel]) -> list[Issue]:
             issues.append(Issue("empty", f"Channel {ch.number} “{ch.name}” has no shows or films. Delete it.",
                                 channel=ch))
 
-    taken = {model.guide_number()} - {0}
+    # the guide's number, when it's above the built-in range (channels on 1-5 are moved together with
+    # Settings → "Move my channels up")
+    taken = {model.guide_number()} - {0} - set(range(model.RESERVED_UP_TO + 1))
     claimed: set[int] = set()
     # built channels keep their number first
     for ch in sorted(channels, key=lambda c: (c.number, not c.built_hash)):

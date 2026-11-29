@@ -138,14 +138,11 @@ class AutoPopulateDialog(QDialog):
         self.stack.setCurrentIndex(1)
 
     def _taken(self) -> set[int]:
-        taken = {c.number for c in self.channels}
-        if model.guide_number():
-            taken.add(model.guide_number())
-        return taken
+        return {c.number for c in self.channels} | model.builtin_numbers()
 
     def _default_first(self) -> int:
-        taken = self._taken() - {model.guide_number()}
-        return max([3] + [n + 1 for n in taken])
+        taken = {c.number for c in self.channels}
+        return max([model.RESERVED_UP_TO + 1] + [n + 1 for n in taken])
 
     # ---------------------------------------------------------------- page 2: lineup
     def _page_lineup(self) -> QWidget:

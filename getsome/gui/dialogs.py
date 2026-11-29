@@ -233,8 +233,9 @@ class NewChannelDialog(QDialog):
         if any(c.number == self.number.value() for c in self.channels):
             self.error.setText(f"Channel {self.number.value()} is taken.")
             return
-        if self.number.value() == model.guide_number():
-            self.error.setText(f"Channel {self.number.value()} is the TV guide. Pick another number.")
+        if model.builtin_name(self.number.value()):
+            self.error.setText(f"Channel {self.number.value()} is {model.builtin_name(self.number.value())}. "
+                               "Pick another number.")
             return
         self.accept()
 
@@ -945,7 +946,7 @@ class SettingsDialog(QDialog):
         self.guide = QSpinBox()
         self.guide.setRange(0, 999)
         self.guide.setSpecialValueText("off")
-        self.guide.setValue(int(self.s.get("guide_channel", 2) or 0))
+        self.guide.setValue(int(self.s.get("guide_channel", 5) or 0))
         self.guide.setFixedWidth(110)
         row.addWidget(self.guide)
         row.addStretch(1)
@@ -1004,7 +1005,7 @@ class SettingsDialog(QDialog):
         self.ondemand = QSpinBox()
         self.ondemand.setRange(0, 999)
         self.ondemand.setSpecialValueText("none")
-        self.ondemand.setValue(int(self.s.get("ondemand_channel", 1) or 0))
+        self.ondemand.setValue(int(self.s.get("ondemand_channel", 4) or 0))
         self.ondemand.setFixedWidth(110)
         row.addWidget(self.ondemand)
         row.addStretch(1)
@@ -1030,6 +1031,8 @@ class SettingsDialog(QDialog):
         lay.addWidget(hint("Previews play in the big picture at the top of On Demand when you rest on a title, "
                            "then carry on full screen as the real thing. Changes apply the next time TV mode "
                            "starts."))
+
+        self._music_ui(lay)
 
         lay.addWidget(h2("Commercial breaks"))
         row = QHBoxLayout()
@@ -1297,6 +1300,141 @@ class SettingsDialog(QDialog):
         self._save_settings()
         self.accept()
 
+    def _music_ui(self, lay) -> None:
+        """Settings → Music: the music folders, Scan music now, the Music channel and visualizer."""
+        from .. import musiclib
+        from ..tv import visualizers
+
+        lay.addWidget(h2("Music"))
+        self.music_folders = QListWidget()
+        self.music_folders.addItems(self.s.get("music_folders", []))
+        self.music_folders.setMaximumHeight(80)
+        self.music_folders.setTextElideMode(Qt.ElideMiddle)
+        self.music_folders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(self.music_folders)
+        row = QHBoxLayout()
+        addm = button("Add folder…")
+        addm.clicked.connect(lambda: self._add_to(self.music_folders, "Choose a music folder"))
+        rmm = button("Remove")
+        rmm.clicked.connect(lambda: [self.music_folders.takeItem(self.music_folders.row(i))
+                                     for i in self.music_folders.selectedItems()])
+        row.addWidget(addm)
+        row.addWidget(rmm)
+        row.addStretch(1)
+        self.music_scan_btn = button("Scan music now")
+        self.music_scan_btn.clicked.connect(self._scan_music)
+        row.addWidget(self.music_scan_btn)
+        lay.addLayout(row)
+        n = len(musiclib.catalog().get("tracks") or []) if musiclib.folders() else 0
+        self.music_status = hint((f"{n} songs found in the last scan. " if n else "")
+                                 + "Folders of albums, in any layout: song details come from their tags (or the "
+                                   "folder and file names), covers from cover.jpg / folder.jpg or the picture inside "
+                                   "the songs. Your music files are never changed.")
+        lay.addWidget(self.music_status)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Music channel"))
+        self.music_ch = QSpinBox()
+        self.music_ch.setRange(0, 999)
+        self.music_ch.setSpecialValueText("none")
+        self.music_ch.setValue(int(self.s.get("music_channel", 3) or 0))
+        self.music_ch.setFixedWidth(110)
+        row.addWidget(self.music_ch)
+        row.addSpacing(20)
+        row.addWidget(QLabel("Visualizer"))
+        self.music_viz = QComboBox()
+        self.music_viz.addItem("Random (a new one every song)", "random")
+        for key, name in visualizers.NAMES:
+            self.music_viz.addItem(name, key)
+        self.music_viz.setCurrentIndex(max(0, self.music_viz.findData(self.s.get("music_visualizer", "random"))))
+        row.addWidget(self.music_viz, 1)
+        clear = button("Clear listening history…")
+        clear.clicked.connect(self._clear_music)
+        row.addWidget(clear)
+        lay.addLayout(row)
+        taken = next((c for c in model.load() if c.number == self.music_ch.value()), None)
+        lay.addWidget(hint(
+            "Music On Demand: every album and artist in your music folders, with mixes, favourites and search, and "
+            "visualizers that dance to the music (▲▼ changes them while a song plays). In TV mode press BACK → "
+            "“Switch to Music”, or tune to the Music channel (your library on shuffle; OK opens Music On Demand). "
+            "0 = no channel, still in the BACK menu."
+            + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
+        self._make_room_ui(lay)
+
+    def _make_room_ui(self, lay) -> None:
+        """The built-in channels moved to 3 Music, 4 On Demand, 5 the guide (1 and 2 are kept for channels
+        still to come). Offer to move the owner's channels that sit on 1–5 up out of the way."""
+        clash = [c for c in model.load() if c.number <= model.RESERVED_UP_TO]
+        if not clash:
+            return
+        row = QHBoxLayout()
+        note = hint(f"Channels 1–{model.RESERVED_UP_TO} are for the built-in channels (3 Music, 4 On Demand, 5 the "
+                    f"guide; 1 and 2 are kept for channels still to come), but {len(clash)} of your channels use "
+                    "those numbers, so the built-in ones are hidden there.")
+        row.addWidget(note, 1)
+        btn = button(f"Move my channels up to start at {model.RESERVED_UP_TO + 1}…")
+        btn.clicked.connect(lambda: self._make_room(btn, note))
+        row.addWidget(btn)
+        lay.addLayout(row)
+
+    def _make_room(self, btn, note) -> None:
+        chans = model.load()
+        moves = model.make_room_moves(chans)
+        if not moves:
+            return
+        text = "\n".join(f"  {old} → {new}   {name}" for name, old, new in moves[:14])
+        if len(moves) > 14:
+            text += f"\n  … and {len(moves) - 14} more"
+        r = QMessageBox.question(self, "Move channels up",
+                                 f"Every channel keeps its order and moves up by the same amount:\n\n{text}\n\n"
+                                 "Afterwards press “Build all changed” in the main window so the schedules "
+                                 "use the new numbers (shows keep their place).")
+        if r != QMessageBox.Yes:
+            return
+        model.make_room(chans)
+        btn.setEnabled(False)
+        note.setText("Done. Press “Build all changed” in the main window when you close Settings.")
+
+    def _scan_music(self) -> None:
+        from .workers import MusicScanWorker
+
+        folders = [self.music_folders.item(i).text() for i in range(self.music_folders.count())]
+        if not folders:
+            QMessageBox.information(self, "Scan music", "Add a music folder first.")
+            return
+        s = settings.load()
+        s["music_folders"] = folders            # the scan reads the saved list
+        settings.save(s)
+        self.s["music_folders"] = folders
+        self.music_scan_btn.setEnabled(False)
+        self.music_status.setText("Reading your music folders…")
+        self._mworker = MusicScanWorker()
+
+        def progress(i, n, where):
+            self.music_status.setText(f"Reading your music folders…  {i}" + (f" of {n}" if n else "") + " files"
+                                      + (f"  ({where})" if where else ""))
+
+        def done(count):
+            self.music_scan_btn.setEnabled(True)
+            self.music_status.setText(f"Done: {count} songs. They're in Music On Demand now.")
+
+        def failed(err):
+            self.music_scan_btn.setEnabled(True)
+            self.music_status.setText(f"The scan failed: {err}")
+        self._mworker.progress.connect(progress)
+        self._mworker.done.connect(done)
+        self._mworker.failed.connect(failed)
+        self._mworker.start()
+
+    def _clear_music(self) -> None:
+        from .. import musiclib
+
+        r = QMessageBox.question(self, "Clear listening history",
+                                 "Forget what you've played in Music On Demand on this computer?\n"
+                                 "(“Recently played”, “Most played” and “Continue listening” start empty again; "
+                                 "favourites stay.)")
+        if r == QMessageBox.Yes:
+            musiclib.clear_history()
+
     def _clear_ondemand(self) -> None:
         from .. import ondemand
 
@@ -1310,6 +1448,9 @@ class SettingsDialog(QDialog):
         self.s["library_folders"] = [self.folders.item(i).text() for i in range(self.folders.count())]
         self.s["movie_folders"] = [self.mfolders.item(i).text() for i in range(self.mfolders.count())]
         self.s["commercial_folders"] = [self.cfolders.item(i).text() for i in range(self.cfolders.count())]
+        self.s["music_folders"] = [self.music_folders.item(i).text() for i in range(self.music_folders.count())]
+        self.s["music_channel"] = self.music_ch.value()
+        self.s["music_visualizer"] = self.music_viz.currentData()
         self.s["launch_into_tv"] = self.launch_tv.isChecked()
         self.s["remember_last_channel"] = self.remember.isChecked()
         self.s["keep_awake"] = self.keep_awake.isChecked()

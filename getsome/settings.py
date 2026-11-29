@@ -56,11 +56,13 @@ DEFAULTS: dict[str, Any] = {
     # After the PIN: lock restricted channels again after this many minutes in a row spent
     # on other channels (0 = stay open until TV mode closes)
     "relock_minutes": 120,
-    # Channel number of the built-in TV guide (0 = no guide channel)
-    "guide_channel": 2,
-    # Channel number of the On Demand preview channel (0 = none; On Demand is still in the BACK menu).
-    # A real channel on the same number keeps it.
-    "ondemand_channel": 1,
+    # The built-in channels (0 = none; a real channel on the same number keeps it, and On Demand and
+    # Music are still in the BACK menu). Since 29 Nov: 3 Music, 4 On Demand, 5 the TV guide (1 and 2
+    # are kept free for channels still to come); see CHANNEL_LAYOUT.
+    "guide_channel": 5,
+    "ondemand_channel": 4,
+    "music_channel": 3,
+    "channel_layout": 0,
     # On Demand: seconds resting on a title before its preview starts (0 = no previews), seconds of preview
     # before it carries on as the real thing (0 = only when OK is pressed), and two volumes as a percent of
     # the TV volume: the quiet browsing music (0 = none) and previews
@@ -68,6 +70,14 @@ DEFAULTS: dict[str, Any] = {
     "ondemand_preview_for": 15,
     "ondemand_music_volume": 14,
     "ondemand_preview_volume": 70,
+    # Music On Demand: what the visualizer is ("random" changes it now and then, or a key from
+    # tv/visualizers.NAMES), how often "random" changes ("track" or "minute"), and the play options
+    "music_visualizer": "random",
+    "music_viz_change": "track",
+    "music_shuffle": False,
+    "music_repeat": "all",
+    # Folders of music (albums in folders, any layout; tags are read)
+    "music_folders": [],
     # Folders that contain show folders (e.g. ".../Media/TV shows")
     "library_folders": [],
     # Folders that contain movies
@@ -77,13 +87,30 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+# 1: guide 2, On Demand 1 (until 28 Nov). 2: Music 3, On Demand 4, guide 5 (owner's line-up, 29 Nov).
+CHANNEL_LAYOUT = 2
+
+
+def _migrate(data: dict[str, Any], user: dict[str, Any]) -> None:
+    """Move the built-in channels to the new line-up, unless they were changed from the old defaults."""
+    if int(user.get("channel_layout") or 0) >= CHANNEL_LAYOUT:
+        return
+    if "guide_channel" in user and int(user.get("guide_channel") or 0) == 2:
+        data["guide_channel"] = 5
+    if "ondemand_channel" in user and int(user.get("ondemand_channel") or 0) == 1:
+        data["ondemand_channel"] = 4
+    data["channel_layout"] = CHANNEL_LAYOUT
+
+
 def load() -> dict[str, Any]:
     data = dict(DEFAULTS)
+    data["channel_layout"] = CHANNEL_LAYOUT
     p = paths.config_dir() / "settings.json"
     if p.exists():
         try:
             user = json.loads(p.read_text())
             data.update({k: v for k, v in user.items() if k in DEFAULTS})
+            _migrate(data, user)
         except Exception as e:
             _log.warning("ignoring unreadable %s: %s", p, e)
     return data

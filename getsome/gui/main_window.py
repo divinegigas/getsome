@@ -251,8 +251,15 @@ class MainWindow(QMainWindow):
         conf = cablebox.config()
         if conf:
             return f"Cable box: Watch TV shows {conf.get('name')}'s channels (Settings → Home network)."
-        g = model.guide_number()
-        return f"Channel {g} is the built-in TV guide." if g else "TV guide is off (see Settings)."
+        from .. import settings
+
+        s = settings.load()
+        mine = {c.number for c in model.load()}
+        bits = [f"{int(s.get(k) or 0)} {name}" for k, name in (("music_channel", "Music"), ("ondemand_channel", "On Demand"),
+                                                              ("guide_channel", "TV guide"))
+                if int(s.get(k) or 0) and int(s.get(k) or 0) not in mine]
+        return ("Built-in channels: " + "  ·  ".join(bits) + " (see Settings)." if bits
+                else "Built-in channels are off or covered by your own (see Settings).")
 
     # ---------------------------------------------------------------- list
     def _current(self) -> model.Channel | None:

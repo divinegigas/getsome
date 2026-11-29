@@ -296,8 +296,55 @@ def guide_number() -> int:
     return int(settings.load().get("guide_channel") or 0)
 
 
-def next_free_number(channels: list[Channel], start: int = 2) -> int:
-    used = {c.number for c in channels} | {guide_number()}
+# Channels 1-5 belong to the built-in channels (owner's line-up, 29 Nov): 3 Music, 4 On Demand, 5 the guide,
+# 1 and 2 kept for channels still to come. New channels start above them.
+RESERVED_UP_TO = 5
+
+
+def builtin_numbers() -> set[int]:
+    from . import settings
+
+    s = settings.load()
+    return {int(s.get(k) or 0) for k in ("guide_channel", "ondemand_channel", "music_channel")} - {0}
+
+
+def builtin_name(n: int) -> str:
+    """"the TV guide", "On Demand" or "Music" when n is that built-in channel's number, else ""."""
+    from . import settings
+
+    s = settings.load()
+    for key, name in (("guide_channel", "the TV guide"), ("ondemand_channel", "On Demand"), ("music_channel", "Music")):
+        if n and int(s.get(key) or 0) == n:
+            return name
+    return ""
+
+
+def make_room_moves(channels: list[Channel]) -> list[tuple[str, int, int]]:
+    """[(name, old, new)]: every channel moved up by the same amount so the lowest is RESERVED_UP_TO + 1."""
+    if not channels:
+        return []
+    shift = RESERVED_UP_TO + 1 - min(c.number for c in channels)
+    if shift <= 0:
+        return []
+    return [(c.name, c.number, c.number + shift) for c in sorted(channels, key=lambda c: c.number)]
+
+
+def make_room(channels: list[Channel]) -> int:
+    """Move every channel up (keeping the order) out of the built-in numbers; returns the shift. The
+    channels then show "needs build" (the number is in their FS42 conf)."""
+    moves = make_room_moves(channels)
+    if not moves:
+        return 0
+    shift = moves[0][2] - moves[0][1]
+    for c in channels:
+        c.number += shift
+    save(channels)
+    _log.info("moved %d channels up by %d", len(channels), shift)
+    return shift
+
+
+def next_free_number(channels: list[Channel], start: int = RESERVED_UP_TO + 1) -> int:
+    used = {c.number for c in channels} | {guide_number()} | builtin_numbers()
     n = start
     while n in used:
         n += 1

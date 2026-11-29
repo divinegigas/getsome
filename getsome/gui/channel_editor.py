@@ -538,8 +538,8 @@ class ChannelEditor(QFrame):
         if self._loading or self.ch is None:
             return
         other = next((c for c in self.channels if c is not self.ch and c.number == v), None)
-        if v == model.guide_number():
-            self.error.setText(f"Channel {v} is the TV guide (change that in Settings).")
+        if model.builtin_name(v):
+            self.error.setText(f"Channel {v} is {model.builtin_name(v)} (change that in Settings).")
             self.error.show()
             return
         if other:

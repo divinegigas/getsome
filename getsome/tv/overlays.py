@@ -214,6 +214,7 @@ class OverlayRenderer:
         self.music_menu = None       # MusicMenu (guide channel)
         self.exit_menu = None        # ExitMenu (BACK button)
         self.vod = None              # OnDemand (tv/ondemand.py)
+        self.mod = None              # MusicDemand (tv/musicdemand.py)
 
     def paint(self, p: QPainter, w: int, h: int) -> None:
         s = self.s
@@ -249,6 +250,8 @@ class OverlayRenderer:
                 paint_bumper(p, w, h, s.bumper, t, s.bumper_dur)
         if self.vod is not None and self.vod.mode is not None:
             self.vod.paint(p, w, h)
+        if self.mod is not None and self.mod.mode is not None:
+            self.mod.paint(p, w, h)
         self.noise.draw(p, w, h, s.static_shown)
 
         unit = h / 1080.0

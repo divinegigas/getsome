@@ -352,13 +352,15 @@ class MusicMenu:
 
 
 class ExitMenu:
-    """BACK button: back to what you were watching, switch between cable and On Demand, quit to the
-    setup window, or quit to the desktop."""
+    """BACK button: back to what you were watching, switch between cable, On Demand and Music, quit to
+    the setup window, or quit to the desktop."""
 
-    CABLE = (("tv", "BACK TO TV"), ("ondemand", "SWITCH TO ON DEMAND"), ("setup", "QUIT TO SETUP"),
-             ("desktop", "QUIT TO DESKTOP"))
-    ON_DEMAND = (("tv", "BACK TO ON DEMAND"), ("cable", "SWITCH TO CABLE"), ("setup", "QUIT TO SETUP"),
-                 ("desktop", "QUIT TO DESKTOP"))
+    CABLE = (("tv", "BACK TO TV"), ("ondemand", "SWITCH TO ON DEMAND"), ("music", "SWITCH TO MUSIC"),
+             ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
+    ON_DEMAND = (("tv", "BACK TO ON DEMAND"), ("cable", "SWITCH TO CABLE"), ("music", "SWITCH TO MUSIC"),
+                 ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
+    MUSIC = (("tv", "BACK TO MUSIC"), ("cable", "SWITCH TO CABLE"), ("ondemand", "SWITCH TO ON DEMAND"),
+             ("setup", "QUIT TO SETUP"), ("desktop", "QUIT TO DESKTOP"))
     OPTIONS = CABLE
     AUTO_CLOSE_S = 20.0            # pressed by accident: drop back to TV
 
@@ -367,8 +369,9 @@ class ExitMenu:
         self.row = 0
         self._touched = 0.0
 
-    def show(self, on_demand: bool = False) -> None:
-        self.OPTIONS = self.ON_DEMAND if on_demand else self.CABLE
+    def show(self, where: str = "cable") -> None:
+        """where: "cable", "ondemand" or "music" (what BACK TO … returns to)."""
+        self.OPTIONS = {"ondemand": self.ON_DEMAND, "music": self.MUSIC}.get(where, self.CABLE)
         self.open = True
         self.row = 0
         self._touched = time.monotonic()

@@ -27,6 +27,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | 5 Guide, overrides, settings, key-remap screen | ✅ guide, overrides and settings · ❌ remap screen (JSON file only) |
 | 6 Stretch: commercials at real break points | ✅ v2: cards (promos, trivia, lineups, on this day), five-beat product ads, six music styles · owner liked promo cards, found v1 product ads weak; **v2 not yet reported on** |
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
+| Audiobooks (29 Nov) | 🔨 **built, waiting on the owner's first test**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | Music On Demand (29 Nov) | 🔨 **built, waiting on the owner's first test**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
 | On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 (now 4) preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
 | Added along the way | ✅ movie channels, films in TV channels, up-next bumpers, 5 intermission looks, audio/subtitle menu, 20 guide tracks (RPG + metal/rock/punk/reggae/ska), guide preview window + sound toggle, exit menu, keep-awake, every-episode rotation, clean-up tool, new-episode check, usage dots in pickers, one-click updater, app menu + desktop shortcut, rename to Neon Cable 42 |
@@ -558,8 +559,8 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 - IR remote: key names never reported; the exit menu listens on Backspace / Back / Esc / Q / Stop.
 
 ## Next steps (recommended order)
-0. **Music On Demand: the owner's first test** (see "Music On Demand"), then the owner's **two more ideas for
-   channels 1 and 2** (they said "lets lock this service in first"; ask what they are).
+0. **Audiobooks: the owner's first test** (see "Audiobooks"; Music On Demand was "perfect" on the first PC),
+   the **subtitles for audiobooks** discussion (see there), then the owner's **idea for channel 1**.
    **On Demand** is done and confirmed (see "On Demand"); new On Demand requests build on that section.
    The air-mouse click fix ("Remote OK does nothing") is written but held back at the owner's request.
 1. **Owner feedback round** on Steam, PIN lock and artwork cards; tune whatever they flag. Possible
@@ -812,6 +813,55 @@ previews reuse `ondemand_preview_after` / `ondemand_preview_volume`.
   drive, real GPU drawing speed of the visualizers, the cable box over Wi-Fi.
 - Ideas next (none asked for yet): gapless playback (mpv playlist with the next song appended), a "Music" row
   in the guide, seeking within a song, playlists the owner makes, lyrics, Android box support.
+
+## Audiobooks (29 Nov, same session, owner's request: "the same thing but for audiobooks on channel 2")
+Owner's choices: channel 2; **no visualizer: the cover art** ("they shouldn't use the visualizer. it should be cover
+art"). Channel 1 stays free for their last idea. They also asked to "discuss complexity of subtitles" (below).
+
+**Built on Music On Demand**: `tv/bookdemand.py` `BookDemand(MusicDemand)` reuses the rows, pages, search, mini
+mode and drawing; `getsome/booklib.py` gives the catalog **in Music's shape** (`albums` = books, `artists` =
+authors, `tracks` = files) so those screens work unchanged. To allow that, `MusicDemand` got hooks: `lib`
+(the data module; it calls `self.lib.…`, never `musiclib.…`), `TITLE` / `TITLE_COLOR` / `PANEL_TITLE`, `_rows()`,
+`_hero_info()`, `_artist_line()`, `_live_art()` (Music: the visualizer; books: the cover), `_box_label()`,
+`_progress()`, `_page_hint()`, `_forget_cont()`. Page buttons now shrink to fit one row. **Change Music with
+Audiobooks in mind** (and check both). `musiclib.scan_folders()` is the shared scanner (`.m4b` added to
+`AUDIO_EXT`). TV glue: `TVWindow.abk`, `BOOK_TYPE`, `self.audio = (mod, abk)` with `_audio_svc()` /
+`_audio_active()`; entering one audio service leaves the other; BACK menu has six rows (SWITCH TO AUDIOBOOKS).
+
+**Library** (`booklib.py`): a book = a folder of files (one per chapter; CD1/CD2 merged) or one long file with
+chapters inside (ffprobe `-show_chapters` for files over 20 min; else each file is a chapter). Title from the album
+tag or folder; author from albumartist/artist or the folder above; narrator from narrator/composer tags,
+`reader.txt` or a `metadata.opf` (`role="nrt"`); description from `desc.txt` / `description.txt` / `.opf` /
+`book.nfo`; series from Calibre `.opf` meta (a row per series with 2+ books). Book: `chapters`
+[{title, file, at, start}], `offsets` (each file's start in the book), `dur`. Files: `book_library.json`,
+`book_history.json` ({book id: file, pos, at, dur, t, done}; finished with < 60 s left), `book_favourites.json`.
+Settings: `book_folders`, `book_channel` (2), `book_speed`. CLI `getsome scan-books`.
+
+**Controls**: Home rows Continue listening (OK carries straight on; MENU removes), Recently added, Favourites, Books,
+Authors, series, genres, Finished. Book page: Resume · N left / Play, Start over, Mark finished, the author, ♥, and
+chapters (▶ marks where you are; OK plays from a chapter). **Now Listening**: the cover over a slowly drifting blurred
+copy, title, author, narrator, chapter N of M with its bar, time left in the book (at the speed), badges.
+OK pause; ◀ back 15 s / ▶ ahead 30 s (quick repeats go 2× then 4× further, one seek 0.6 s after the last press);
+▲▼ chapters (▲ first restarts the chapter after 5 s); MENU speed (0.8–2×, saved, applied with mpv `speed`, reset
+to 1× whenever Audiobooks isn't playing a book), sleep timer (15–90 min or end of chapter; fades out over 12 s,
+pauses, saves), chapters (opens the book page on them), mark finished, return to cable. Place saved every 5 s,
+on pause, seeks and leaving; resuming starts 3 s back. End of the last file → "THE END", marked finished.
+Channel 2: each book for 20 s (in progress: from 30 s before your place; others a few minutes in), cover + blurred
+backdrop, description; OK opens that book. Previews on home: from your place or past the opening credits, 30 s.
+Cable box: `book_catalog` head-end call (as Music), `book_channel` in `info`, book folders allowed for `/f/`; each box
+keeps its own places (**no sync between PC and box yet**: an obvious next step for audiobooks).
+Tested in the sandbox: a folder book (3 mp3 chapters, cover.jpg, desc.txt, narrator tag) and an .m4b with 3 embedded
+chapters and embedded cover; channel, page, playing, skips across chapters, speed, sleep timer menu, mini, the BACK
+menu, Settings → Audiobooks. Not tested: real long books (10 h+ m4b seeking), real speakers.
+
+**Subtitles for audiobooks (asked to discuss, nothing built)**: (1) a subtitle/lyrics file next to the book
+(`.srt` / `.vtt` / `.lrc`) → easy, a few hours: parse it and draw the current line under the cover. Rare for
+audiobooks. (2) Make them on the computer with offline speech recognition (whisper.cpp / faster-whisper): no
+internet, but a big download (model 75 MB–1.5 GB, plus the program, in the AppImage), and slow on a CPU (a 10 h book
+≈ 1–5 h with a small model, in the background, once; GPU faster but AMD/NVIDIA setups differ); then cached `.srt`.
+Accuracy good for clear narration, names often wrong. (3) Matching the real book text (an EPUB) to the audio ("forced
+alignment") → word-perfect, but needs the ebook and an aligner on top of (2). Recommendation given to the owner:
+(1) now if they have files, (2) as an opt-in "Make subtitles for this book" button later.
 
 ## Remote "OK does nothing" = air-mouse mode (28 Nov) · ready fix, NOT applied
 Owner report: OK stopped working on both PCs (Enter on the remote's keyboard still worked; re-running

@@ -31,6 +31,23 @@ class ScanWorker(QThread):
             self.failed.emit(str(e))
 
 
+class MusicScanWorker(QThread):
+    """Settings → Music folders → Scan music now."""
+    progress = Signal(int, int, str)
+    done = Signal(int)                          # songs found
+    failed = Signal(str)
+
+    def run(self):
+        from .. import musiclib
+
+        try:
+            data = musiclib.scan(lambda i, n, name: self.progress.emit(i, n, name))
+            self.done.emit(len(data.get("files") or {}))
+        except Exception as e:
+            _log.exception("music scan failed")
+            self.failed.emit(str(e))
+
+
 class BuildWorker(QThread):
     line = Signal(str)
     step = Signal(str)

@@ -560,7 +560,7 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 
 ## Next steps (recommended order)
 0. **Audiobooks: the owner's first test** (see "Audiobooks"; Music On Demand was "perfect" on the first PC),
-   the **subtitles for audiobooks** discussion (see there), then the owner's **idea for channel 1**.
+   then the owner's **idea for channel 1** (subtitles for audiobooks: skipped for now, owner's call).
    **On Demand** is done and confirmed (see "On Demand"); new On Demand requests build on that section.
    The air-mouse click fix ("Remote OK does nothing") is written but held back at the owner's request.
 1. **Owner feedback round** on Steam, PIN lock and artwork cards; tune whatever they flag. Possible
@@ -854,7 +854,8 @@ Tested in the sandbox: a folder book (3 mp3 chapters, cover.jpg, desc.txt, narra
 chapters and embedded cover; channel, page, playing, skips across chapters, speed, sleep timer menu, mini, the BACK
 menu, Settings → Audiobooks. Not tested: real long books (10 h+ m4b seeking), real speakers.
 
-**Subtitles for audiobooks (asked to discuss, nothing built)**: (1) a subtitle/lyrics file next to the book
+**Subtitles for audiobooks: owner decided "skip subtitles for now" (29 Nov). Don't build unless asked again.**
+Options as discussed: (1) a subtitle/lyrics file next to the book
 (`.srt` / `.vtt` / `.lrc`) → easy, a few hours: parse it and draw the current line under the cover. Rare for
 audiobooks. (2) Make them on the computer with offline speech recognition (whisper.cpp / faster-whisper): no
 internet, but a big download (model 75 MB–1.5 GB, plus the program, in the AppImage), and slow on a CPU (a 10 h book

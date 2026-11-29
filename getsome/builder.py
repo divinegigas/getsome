@@ -114,6 +114,21 @@ def _sequence_hours(name: str) -> dict[str, set[tuple[int, int]]]:
     return out
 
 
+def _check_lengths(ch: model.Channel, log: Log, step) -> bool:
+    """Double-check the lengths FS42 just read (new or changed files only, remembered after that):
+    FS42 measures a file's first stream, which is wrong for some files. Returns True when something
+    was corrected and the catalog must be read again."""
+    from . import recheck
+
+    real, _broken = recheck.linked_files(ch, current=True)
+    res = recheck.verify(real, progress=lambda i, n, _name: step(f"checking episode lengths: {i} of {n}"))
+    if res.fixed:
+        log(f"  corrected the stored length of {len(res.fixed)} file{'s' if len(res.fixed) != 1 else ''}")
+    if res.stale:
+        log(f"  cleared old chapter/break positions of {len(res.stale)} file{'s' if len(res.stale) != 1 else ''}")
+    return bool(res.fixed or res.stale)
+
+
 def _find_breaks(ch: model.Channel, plan, log: Log, step) -> None:
     """Where breaks go inside episodes: chapter markers (scanned by -r) always win; otherwise the typical
     act-break positions for the episode's length (instant), or, if the channel asks for it, the real
@@ -286,13 +301,13 @@ def build_channel(ch: model.Channel, log: Log = print, step: Callable[[str], Non
     new_hash = cw.write_conf(ch, log, alt_starts)
 
     ads = cw.has_ads(ch)
+    read = ["-r", name] if ads else ["-r", name, "--skip_chapter_scan"]
+    step("reading episode lengths" + (" and chapter markers" if ads else "") + " (only new files take time)")
+    _run(read, log)
+    if _check_lengths(ch, log, step):
+        _run(read, log)                 # again, with the corrected lengths (quick: nothing new to read)
     if ads:
-        step("reading episode lengths and chapter markers (only new files take time)")
-        _run(["-r", name], log)
         _find_breaks(ch, plan, log, step)
-    else:
-        step("reading episode lengths (only new files take time)")
-        _run(["-r", name, "--skip_chapter_scan"], log)
     _run(["-x", name], log)
     _run(["-a", name], log)
 

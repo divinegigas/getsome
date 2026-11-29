@@ -53,6 +53,15 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 - **Broadcast hours**: "Sign off at night", on the air from/to, optional "Good night" sign-off clip,
   and an off-air mode: bars + 1 kHz tone, static, or a folder of infomercials (shown as
   "Paid Programming", no sign-off). Blocks always air, even outside broadcast hours.
+- **Recheck files…** (`recheck.py`; channel-list button + Settings → Maintenance; 29 Nov): for replaced or
+  remuxed files. FS42 limits worked around on our side: it takes a file's length from its **first stream**
+  (an MP4 with a subtitle track first gets the subtitle's length, e.g. 5 s for a 22-min episode, the same
+  every rebuild), and never re-reads chapter markers / break points once stored. `recheck.verify()`
+  measures with ffprobe's container duration, corrects `file_meta.duration` (stats left alone so FS42
+  keeps it), drops stale chapter/break rows and `breaks_cache` entries, remembered per file in
+  `lengths.json` (size + mtime_ns). Runs inside every build after `-r` (only new/changed files; a second
+  `-r` if anything was fixed) and in full from the button, which also follows renamed films (same name,
+  other video extension), lists unreadable files, and offers to rebuild only the affected channels.
 - **Schedule upkeep** (`upkeep.py`): when the setup window opens, when TV mode starts and hourly while it
   runs, and on `getsome upkeep`. Extends schedules ending within 3 days; **rebuilds** ones that already
   ended, with in-order shows resuming after the last episode the old schedule aired.

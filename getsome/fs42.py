@@ -451,3 +451,78 @@ def clear_end_only(realpaths: list[str]) -> None:
                 FluidStatements.delete_chapter_points(con, rp)
     finally:
         con.close()
+
+
+# --------------------------------------------------------------------------- file lengths (Recheck files)
+# FS42 remembers each file's length in its file cache (file_meta) and only re-measures when the
+# file's size or date changes. It reads the length from the file's *first* stream, which can be
+# wrong for some files (a subtitle or cover-art stream first), and it never re-reads chapter
+# markers or break points once it has them. recheck.py measures properly and corrects these.
+
+def file_record(realpath: str) -> tuple[float, int, float] | None:
+    """(duration, size, mtime) FS42 remembers for this file, or None if it hasn't seen it."""
+    init()
+    con = _fluid_db()
+    try:
+        row = con.execute("SELECT duration, size, last_mod FROM file_meta WHERE path=?", (realpath,)).fetchone()
+    finally:
+        con.close()
+    if not row:
+        return None
+    try:
+        return float(row[0] or 0), int(row[1] or 0), float(row[2] or 0)
+    except (TypeError, ValueError):
+        return 0.0, -1, -1.0            # unreadable record: treat as changed
+
+
+def set_file_duration(realpath: str, duration: float) -> None:
+    """Correct the length FS42 remembers (its stats stay, so it won't re-measure it wrongly)."""
+    init()
+    con = _fluid_db()
+    try:
+        con.execute("UPDATE file_meta SET duration=? WHERE path=?", (float(duration), realpath))
+        con.commit()
+    finally:
+        con.close()
+
+
+def points_end(realpath: str) -> float:
+    """Where the last stored chapter / break segment ends (seconds), 0 if none are stored."""
+    init()
+    from fs42.fluid_statements import FluidStatements
+
+    con = _fluid_db()
+    try:
+        pts = list(FluidStatements.get_chapter_points(con, realpath) or [])
+        pts += list(FluidStatements.get_break_points(con, realpath) or [])
+    finally:
+        con.close()
+    ends = [float(p.get("chapter_end") or 0) for p in pts if isinstance(p, dict)]
+    return max(ends, default=0.0)
+
+
+def forget_points(realpaths: Iterable[str]) -> None:
+    """Drop stored chapter markers and break points, so the next build reads them again."""
+    init()
+    con = _fluid_db()
+    try:
+        for rp in realpaths:
+            con.execute("DELETE FROM chapter_points WHERE path=?", (rp,))
+            con.execute("DELETE FROM break_points WHERE path=?", (rp,))
+        con.commit()
+    finally:
+        con.close()
+
+
+def forget_files(realpaths: Iterable[str]) -> None:
+    """Forget everything FS42 remembers about these files (length, chapters, breaks): the next
+    build measures them from scratch."""
+    rps = list(realpaths)
+    forget_points(rps)
+    con = _fluid_db()
+    try:
+        for rp in rps:
+            con.execute("DELETE FROM file_meta WHERE path=?", (rp,))
+        con.commit()
+    finally:
+        con.close()

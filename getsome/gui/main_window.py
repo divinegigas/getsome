@@ -98,6 +98,12 @@ class MainWindow(QMainWindow):
         self.new_eps_btn.clicked.connect(self._new_eps_clicked)
         self._found_eps: list = []
         ll.addWidget(self.new_eps_btn)
+        recheck_btn = button("Recheck files…")
+        recheck_btn.setToolTip("Changed or replaced some video files (added subtitles, a better copy, a new format)?\n"
+                               "This re-reads them, fixes wrong lengths and old break positions, and rebuilds\n"
+                               "only the channels that use them. In-order shows keep their place.")
+        recheck_btn.clicked.connect(self.recheck_files)
+        ll.addWidget(recheck_btn)
         tidy = button("Clean up channels…")
         tidy.setToolTip("Fix broken, leftover, empty or duplicate-number channels")
         tidy.clicked.connect(self.cleanup)
@@ -440,6 +446,67 @@ class MainWindow(QMainWindow):
                 "Shows that play in order keep their place, and your media is never changed.") != QMessageBox.Yes:
             return
         self._build(chans)
+
+    def recheck_files(self) -> None:
+        from PySide6.QtWidgets import QProgressDialog
+
+        from .. import recheck
+        from .workers import RecheckWorker
+
+        if not any(c.built_hash for c in self.channels):
+            QMessageBox.information(self, "Recheck files", "There are no built channels to check yet.")
+            return
+        if self.tv_proc and self.tv_proc.poll() is None:
+            QMessageBox.information(self, "Recheck files", "Close TV mode first, then try again.")
+            return
+        dlg = QProgressDialog("Rechecking the video files on your channels…", None, 0, 0, self)
+        dlg.setWindowTitle("Recheck files")
+        dlg.setMinimumDuration(0)
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumWidth(460)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
+        out: dict = {}
+        worker = RecheckWorker()
+
+        def prog(i, n, name):
+            dlg.setMaximum(n)
+            dlg.setValue(i)
+            dlg.setLabelText(f"Checking file {i} of {n}\n{name}")
+
+        worker.progress.connect(prog)
+        worker.done.connect(lambda rep: out.update(rep=rep))
+        worker.failed.connect(lambda msg: out.update(err=msg))
+        worker.finished.connect(dlg.close)
+        worker.start()
+        while worker.isRunning() or not out:      # (Escape only hides the window; keep it up until done)
+            dlg.exec()
+        worker.wait()
+        if "err" in out or out.get("rep") is None:
+            QMessageBox.warning(self, "Recheck files", out.get("err") or "The recheck didn't finish. "
+                                "Is the drive with your shows plugged in?")
+            return
+        rep: recheck.Report = out["rep"]
+        self.channels = model.load()          # film paths may have been updated
+        self._refresh_list()
+        if not rep.anything:
+            QMessageBox.information(self, "Recheck files", "Every file matches what your channels know about it. "
+                                    "Nothing to fix.")
+            return
+        text = recheck.summary(rep)
+        if not rep.channels:
+            QMessageBox.information(self, "Recheck files", text)
+            return
+        names = ", ".join(f"{c.number} {c.name}" for c in rep.channels[:8]) + (" …" if len(rep.channels) > 8 else "")
+        if QMessageBox.question(
+                self, "Recheck files",
+                f"{text}\n\nRebuild the {len(rep.channels)} channel{'s' if len(rep.channels) != 1 else ''} that use "
+                f"them now? ({names})\nIn-order shows keep their place.") != QMessageBox.Yes:
+            QMessageBox.information(self, "Recheck files", "OK. The fixes are kept; they take effect the next time "
+                                    "those channels are rebuilt (“Rebuild all channels…”).")
+            return
+        wanted = {c.name for c in rep.channels}
+        self._build([c for c in self.channels if c.name in wanted])
 
     def _build_changed(self) -> None:
         self._build([c for c in self.channels if self._state(c)[0] in ("not built", "needs build")])

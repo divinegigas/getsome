@@ -50,6 +50,14 @@ def _ffmpeg() -> str:
     return _ffmpeg()
 
 
+def forget(realpaths) -> None:
+    """Drop cached break positions for these files (their length or contents changed)."""
+    cache = _load()
+    gone = [rp for rp in realpaths if cache["files"].pop(rp, None) is not None]
+    if gone:
+        _cache_file().write_text(json.dumps(cache))
+
+
 def silences(path: str, noise_db: int = -45, min_s: float = 0.35) -> list[tuple[float, float]]:
     """(start, end) of every silence, from the audio alone."""
     r = subprocess.run([_ffmpeg(), "-hide_banner", "-nostats", "-vn", "-sn", "-dn", "-i", path,

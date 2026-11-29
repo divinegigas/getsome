@@ -102,3 +102,21 @@ class Background(QObject):
             self.done.emit(res)
 
         threading.Thread(target=work, daemon=True).start()
+
+
+class RecheckWorker(QThread):
+    """recheck.run() off the GUI thread."""
+    progress = Signal(int, int, str)
+    done = Signal(object)
+    failed = Signal(str)
+
+    def run(self):
+        from .. import recheck
+
+        try:
+            self.done.emit(recheck.run(progress=lambda i, n, name: self.progress.emit(i, n, name)))
+        except recheck.Busy as e:
+            self.failed.emit(str(e))
+        except Exception as e:
+            _log.exception("recheck failed")
+            self.failed.emit(str(e))

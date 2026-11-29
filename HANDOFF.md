@@ -27,7 +27,8 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | 5 Guide, overrides, settings, key-remap screen | ✅ guide, overrides and settings · ❌ remap screen (JSON file only) |
 | 6 Stretch: commercials at real break points | ✅ v2: cards (promos, trivia, lineups, on this day), five-beat product ads, six music styles · owner liked promo cards, found v1 product ads weak; **v2 not yet reported on** |
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
-| On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
+| Music On Demand (29 Nov) | 🔨 **built, waiting on the owner's first test**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
+| On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 (now 4) preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
 | Added along the way | ✅ movie channels, films in TV channels, up-next bumpers, 5 intermission looks, audio/subtitle menu, 20 guide tracks (RPG + metal/rock/punk/reggae/ska), guide preview window + sound toggle, exit menu, keep-awake, every-episode rotation, clean-up tool, new-episode check, usage dots in pickers, one-click updater, app menu + desktop shortcut, rename to Neon Cable 42 |
 
 ## What's built (and working)
@@ -557,7 +558,9 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 - IR remote: key names never reported; the exit menu listens on Backspace / Back / Esc / Q / Stop.
 
 ## Next steps (recommended order)
-0. **On Demand** is done and confirmed (see "On Demand"); new On Demand requests build on that section.
+0. **Music On Demand: the owner's first test** (see "Music On Demand"), then the owner's **two more ideas for
+   channels 1 and 2** (they said "lets lock this service in first"; ask what they are).
+   **On Demand** is done and confirmed (see "On Demand"); new On Demand requests build on that section.
    The air-mouse click fix ("Remote OK does nothing") is written but held back at the owner's request.
 1. **Owner feedback round** on Steam, PIN lock and artwork cards; tune whatever they flag. Possible
    follow-ups: "Fake product ads" default to None once their own ad folder exists; an artwork intermission
@@ -587,7 +590,7 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 
 ## On Demand (28 Nov, built in one session at the owner's request; confirmed working on both PCs)
 A Netflix-style way to watch anything in the library folders, on the main PC and on a desktop cable box
-(not Android yet). Owner's choices: channel 1 is an On Demand "home" channel previewing recent and
+(not Android yet). Owner's choices: channel 1 (**moved to 4 on 29 Nov**, see "Music On Demand") is an On Demand "home" channel previewing recent and
 part-watched things, OK opens the browser; the BACK menu switches between cable and On Demand.
 Releases v2026.11.28 … v2026.11.28.7. No FS42 involvement at all (no schedules, no builds), so it can't
 affect the channels.
@@ -600,7 +603,7 @@ libraries' first catalog build / cover making time (no complaints so far).
 **The owner's controls** (also on screen as hint lines; remote / keyboard / controller all work):
 | Where | Button | Does |
 |---|---|---|
-| Any channel | BACK → "Switch to On Demand", or tune channel 1 then OK | opens On Demand |
+| Any channel | BACK → "Switch to On Demand", or tune channel 4 (was 1) then OK | opens On Demand |
 | A channel | MENU → ON DEMAND / FAVOURITE rows | that show's page on that episode / add or remove favourite |
 | Home | ▲▼◀▶, OK | browse rows; OK = show/film page (Continue watching: resume straight away) |
 | Home | rest 3 s on a title | preview in the top-right box; 15 s later it carries on full screen (OK = now) |
@@ -720,6 +723,95 @@ session as the channels; the Android box has no On Demand.
 - Ideas next (none asked for yet): A–Z jump in long rows (digits currently mean "go to channel"), an
   "On Demand" row in the guide, Android box support (`HeadEnd.kt` would need the `ondemand_*` calls and its
   own screens), sorting/filter options (unwatched only, by year), a per-show "skip intro" offset.
+
+## Music On Demand (29 Nov, built in one session at the owner's request; waiting on their first test)
+Owner's request: "the same app [as On Demand] but for music … adding a music library to the back end … interesting
+visualizers that we can pick through when the music is playing, like colors and shapes, but also like flying
+through space. WMP inspired maybe." And a new default line-up: **5 the guide (they called it "the menu"),
+4 On Demand video, 3 Music On Demand, 1 and 2 kept for two more channel ideas** they'll describe later.
+No FS42 involvement (no schedules, no builds).
+
+**New line-up** (`settings.py`): defaults `music_channel` 3, `ondemand_channel` 4, `guide_channel` 5, and a
+migration (`channel_layout`, `CHANNEL_LAYOUT = 2`): an install still on the old defaults (guide 2, On Demand 1)
+moves to 5 / 4 on the next start; numbers the owner changed by hand stay. `model.RESERVED_UP_TO = 5`: new
+channels and auto-populate start at 6; `model.builtin_numbers()` / `builtin_name(n)` replace the guide-only
+checks in the channel dialogs. **The owner's own channels on 1–5 keep their numbers** (a real channel on a
+built-in's number hides it, as before), so Settings → Music shows **"Move my channels up to start at 6…"** when
+any channel is on 1–5: every channel moves up by the same amount (order kept, `model.make_room`), then
+"Build all changed" (the number is in the FS42 conf; sequences keep their place). Clean up no longer flags a
+channel on the guide's number when that number is in 1–5 (the move button handles those).
+
+**The owner's controls** (hint lines on screen too):
+| Where | Button | Does |
+|---|---|---|
+| Any channel | BACK → "Switch to Music", or tune channel 3 then OK | opens Music On Demand (from channel 3 the song carries on) |
+| Channel 3 | (just watch) | the library on shuffle, joined mid-song like the radio, visualizer full screen, now-playing bar |
+| Home | ▲▼◀▶, OK | rows: Continue listening, Mixes, Recently played, Favourites, Recently added, Albums, Artists, genres |
+| Home | rest 3 s on an album/artist | a bit of its most played song (from a third in) plays with the visualizer in the top box, 30 s |
+| Home | MENU | ♥ the album/artist (on Continue listening: remove it); ▲▲ on the top row = search |
+| Album page | buttons Play / Shuffle / the artist / ♥; ▼ the songs, OK plays from there, MENU ♥ the song | |
+| Artist page | Play all / Shuffle / ♥; ▼ their albums | |
+| Now Playing | OK pause · ◀▶ previous / next song (◀ first restarts a song past 4 s) · ▲▼ next / previous visualizer · INFO details on/off | |
+| Now Playing | MENU | options: visualizer, random changes (every song / minute / never), shuffle, repeat (all / one / off), ♥ song, go to the album, return to cable |
+| Now Playing | BACK | keeps playing while you browse (visualizer in the top box; beside the song list on album pages; under the keyboard in search); MENU back to Now Playing; BACK on home stops it |
+| Music | digits, GUIDE, L, BACK menu "Switch to cable / On Demand" | leaves Music |
+
+**Files** (data folder, per computer): `music_library.json` (the scan: per file tags + mtime/size, so a rescan only
+opens new or changed files), `music_art/` (covers copied out of songs that have no cover file), `music_viz/`
+(visualizer data, ~25 kB per song, pruned to 3000), `music_history.json` (plays per song, albums played, the last
+queue + place for "Continue listening"; Settings → "Clear listening history…"), `music_favourites.json` (album
+"a:", artist "r:" and song "t:" ids). Settings keys: `music_folders`, `music_channel`, `music_visualizer`
+("random" or a key), `music_viz_change` (track / minute / never), `music_shuffle`, `music_repeat` (all/one/off);
+previews reuse `ondemand_preview_after` / `ondemand_preview_volume`.
+
+**How it's built**:
+- **Library** (`getsome/musiclib.py`, no Qt): `scan()` walks `music_folders` (audio extensions in `AUDIO_EXT`),
+  reads tags with **mutagen** (already in requirements.txt via FS42, so the AppImage has it) in 6 threads,
+  falling back to folder/file names (`Artist/Album/01 - Title`, `Artist - Title`, `CD1`/`Disc 2` folders merged);
+  an unplugged drive keeps the old entries. `catalog()` groups songs into albums by folder + album tag (album
+  artist from the albumartist tag, else the most common artist, "Various Artists" for mixed folders), artists by
+  album artist; covers `cover/folder/front/album…` images in the album folder, else the embedded picture
+  (ID3 APIC, FLAC, MP4 covr, Ogg) copied to `music_art/` once (`.none` marker when there's none); artist pictures
+  `artist/folder…` in the parent folder; Kodi `album.nfo` review / `artist.nfo` biography when present. TV mode
+  never shows the raw cache: it rescans in the background when the last scan is over 6 h old
+  (`RESCAN_AFTER`) or never happened; Settings → Music → "Scan music now"; CLI `getsome scan-music`.
+- **Visualizer data** (`musiclib.analyze`): ffmpeg decodes to 16 kHz mono (20 s chunks, so long mixes stay small),
+  numpy FFT at 25 fps: 24 log bands 40 Hz–7.6 kHz (each normalised against its own and the whole song's range),
+  loudness, beats (bass flux over an adaptive threshold), 64-sample waveform; saved as `.npz`. About 0.15 s per
+  test song here. Made by one background thread (`tv/musicdemand._Analyzer`), the playing song first, then the
+  next one. Until it's ready, `visualizers.Feed` makes up a gentle pulse.
+- **Visualizers** (`getsome/tv/visualizers.py`, all original, drawn live): Hyperspace (star streaks, beats are
+  jumps), Nebula Drift (fractal gas clouds made once in numpy, flown through), Neon Tunnel (numpy tunnel at
+  320x180, rings flash with their band), Sunset Drive (striped sun, the spectrum as mountains, rushing grid),
+  Chrome Bars (spectrum, falling peaks, mirror floor), Plasma, Kaleidoscope (8 mirrors, Plus blending), Echo Rings
+  (the waveform as a ring with a zoom/rotate feedback buffer). Each paints into any rectangle. `Player`
+  switches through black (0.9 s); Random picks another every song (or minute). Colours go through
+  `brand` (XCable: gold/oxblood; the LUTs are smoothed after mapping). Raster timings at 1080p here:
+  2–10 ms for most, 25–45 ms for Nebula/Sunset/Kaleido in software; on real GL they should be far cheaper.
+- **Screens** (`getsome/tv/musicdemand.py`, `MusicDemand`, `TVWindow.mod`, painted by `OverlayRenderer` after
+  `vod`): mirrors On Demand's look and code (imports its `Images`, `_Ease`, drawing helpers; search keyboard
+  copied). Songs play on the main mpv (one decoder), `audio-display=no` while Music is on so covers inside files
+  aren't decoded as video. Playback: one file at a time (`_start_track`), end detected in `_play_tick` (eof /
+  last 0.25 s), a song counts as played after half of it or 4 min. The queue (`self.q`) keeps the original order
+  for un-shuffling. Missing covers get a made-up neon cover (`_made_cover`, same every time per title).
+- **Window glue** (`tv/app.py`): `MUSIC_TYPE` channel from `settings.music_channel`; `BUILTIN_TYPES`;
+  `tune()`, `_back_to_cable()`, `_cable_index()` (skips On Demand and Music), BACK menu (`ExitMenu.show(where=
+  "cable"|"ondemand"|"music")`, five rows now), keys routed to `mod` before `vod`, volume (`mod.volume_factor`:
+  channel 90 %, previews = the On Demand preview volume, music 100 %), restart/end events.
+- **Cable box**: head-end call `music_catalog` (NO_LOCK; starts a background rescan on the head-end when due,
+  and the service warms it at start), `info` carries `music_channel`, music folders are allowed for `/f/`.
+  The box streams songs and covers like On Demand, makes its own visualizer data from the stream (ffmpeg reads
+  the `/f/` URL), keeps its own history/favourites, and asks again every 15 s while the head-end's library is
+  empty. An older head-end → "Update the head-end computer to use Music". Android: not yet (its guide number
+  follows the head-end's `info`, so it shows 5 now).
+- Tested in the sandbox (Xvfb 1280x720, mpv with no sound card): a small made-up library (tagged MP3s with a
+  cover file / embedded cover, FLAC "various artists", an untagged OGG), every screen, the Music channel, mixes,
+  album/artist pages, Now Playing + visualizer switching + options, mini box on every page, search, BACK menu
+  in all three directions, Settings → Music + "Move my channels up", head-end catalog call, XCable colours.
+  **Not tested**: real speakers (sync of visualizer to sound), a big library's first scan time on the external
+  drive, real GPU drawing speed of the visualizers, the cable box over Wi-Fi.
+- Ideas next (none asked for yet): gapless playback (mpv playlist with the next song appended), a "Music" row
+  in the guide, seeking within a song, playlists the owner makes, lyrics, Android box support.
 
 ## Remote "OK does nothing" = air-mouse mode (28 Nov) · ready fix, NOT applied
 Owner report: OK stopped working on both PCs (Enter on the remote's keyboard still worked; re-running

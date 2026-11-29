@@ -12,6 +12,10 @@ It is built on **FieldStation42** (`vendor/FieldStation42`, a git submodule, MPL
 scheduling and playback engine and adding a proper GUI and polish.
 - **Platform:** Fedora first. Bazzite (immutable) later, via a single-file AppImage. Offline, local files only, no accounts.
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
+- **Channel line-up:** 1 and 2 kept for channels still to come, 3 Music On Demand, 4 On Demand (video),
+  5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`).
+- **Music On Demand:** the music library (Settings → Music folders) to browse and play, with original
+  visualizers (`tv/visualizers.py`, incl. flying through space; WMP-inspired), on channel 3 and in the BACK menu.
 - **TV mode:** fullscreen, live-feeling (tuning in at 12:38 lands about 38 min in), only the current channel decodes, big neon channel numbers, a static-and-hiss transition that covers loading, a guide channel, SMPTE bars with a 1 kHz tone off-air, and a user override folder for custom assets.
 - **Controls:** USB IR remotes act as keyboards (PgUp/PgDn, digits), and keys are remappable.
 - **Stretch:** commercials inside episodes at chapter markers; without chapters, at the **typical act-break
@@ -48,7 +52,7 @@ Dependencies are in `requirements.txt` (FS42's own requirements minus the Pi-onl
 sudo dnf install mpv-libs ffmpeg-free python3     # Fedora
 ./getsome.sh            # setup window (first run creates .venv)
 ./getsome.sh tv         # TV mode (--windowed, --channel N)
-./getsome.sh demo | list | build [NAME…] | upkeep | scan FOLDER | compose-music
+./getsome.sh demo | list | build [NAME…] | upkeep | scan FOLDER | scan-music | compose-music
 ```
 - **AppImages** (what the owner runs from now on): `NeonCable42-x86_64.AppImage`, `XCable-x86_64.AppImage`
   from the repo's GitHub Releases. Built by `.github/workflows/appimage.yml` (push a tag `vYYYY.MM.DD`;
@@ -75,6 +79,7 @@ getsome/cleanup.py       find/fix leftover, broken, empty, duplicate-number chan
 getsome/autopop.py       auto-create channels: group shows/films by genre, rating, decade; names, styles (GUI: gui/autopop_dialog.py)
 getsome/artwork.py       finds poster/fanart/logo/episode-thumb art next to shows and films
 getsome/ondemand.py      On Demand data: catalog of the library (+NFO, art, restrictions), show episodes, viewing history
+getsome/musiclib.py      Music On Demand data: music folders scan (mutagen tags), albums/artists, covers, history, visualizer analysis
 getsome/steam.py         running under Steam (Big Picture): env fixes, X11 window, launch log
 getsome/steam_shortcut.py  "Add to Steam" (shortcuts.vdf, binary VDF) + startup artwork safety net; art in steam_art.py
 getsome/headend.py       share channels on the home network (HTTP 4242 + UDP 4243 discovery, pairing, Range files)
@@ -89,7 +94,7 @@ getsome/beds.py          short original beds: jrpg, metal, rock, punk, reggae, s
 getsome/gui/             setup window (theme, main_window, channel_editor, schedule_editor, dialogs, workers)
 android/                 Android cable-box app (Kotlin; flavors neon/xcable; libmpv): TvActivity, Overlay, Player, HeadEnd, PairActivity
 packaging/               build_appimage.sh, AppRun, excludelist (AppImage build); .github/workflows/appimage.yml publishes
-getsome/tv/              TV mode (app, mpv_widget, overlays, bumpers, intermissions, ads_paint, art_paint, guide, menu, ondemand, awake, hiss, keys, gamepad)
+getsome/tv/              TV mode (app, mpv_widget, overlays, bumpers, intermissions, ads_paint, art_paint, guide, menu, ondemand, musicdemand, visualizers, awake, hiss, keys, gamepad)
 ```
 
 ## Owner's setup

@@ -317,6 +317,19 @@ address works at home and away (Tailscale on on both). Older apps ignore the new
 without Tailscale, hello JSON, the pairing window. **Untested: the Android build (GitHub only) and a real tailnet.**
 If a box can't reach the Tailscale address, check that the PC's firewall zone for `tailscale0` allows port 4242.
 
+**Boxes stuck on the old line-up after rebuilding (30 Nov, owner report)**: the sharing service restarts
+itself when the channels change (FS42's StationManager is a borg singleton that loads the confs once per
+process), but it restarted every 15 s while confs changed and, after 3 restarts in 2 minutes, set
+`auto_restart = False` for the rest of its life. A "Build all changed" of several channels rewrites confs
+one after another, so it hit that and kept serving the old line-up; restarting the setup window or boxes
+didn't help (`ensure_current` only compared the code version). Now: the keeper (every 5 s) restarts only
+when the line-up has stayed unchanged for `SETTLE_SECONDS` (20 s; 2 min after 3 quick restarts, never
+"off") and no build holds `upkeep.lock` (`_building()`, another live pid). The pidfile's 3rd line is a hash
+of the line-up the service loaded (`_lineup_signature`, the confs/channels.json/settings.json part of
+`_signature`, so a git setup window and an AppImage service don't disagree), and `ensure_current` restarts
+a service whose hash is stale. Tested in the sandbox: rename + build → box sees it ~20 s later, one restart;
+a 90 s "build" (lock held, confs touched every 15 s) → no restarts during, one after; stale pidfile → restart.
+
 **TV mode crashing silently (29 Nov, owner report: new Fedora laptop cable box, AppImage, "Watch TV does
 nothing")**: no warning, so the head-end answered `cablebox.hello` and TV mode itself died. Not reproduced
 in the sandbox (git copy, a test head-end and box on one machine: TV starts on every built-in channel and a

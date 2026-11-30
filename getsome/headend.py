@@ -437,6 +437,12 @@ def _signature() -> str:
                                         capture_output=True, text=True, timeout=10).stdout.strip())
         except (OSError, subprocess.SubprocessError):
             pass
+    return "|".join(parts + [_lineup_signature()])
+
+
+def _lineup_signature() -> str:
+    """The channels part of _signature: FS42's confs, the channel list, settings."""
+    parts = []
     confs = paths.fs42_work_dir() / "confs"
     try:
         parts += [f"{f.name}:{f.stat().st_mtime_ns}" for f in sorted(confs.glob("*.json"))]
@@ -473,14 +479,15 @@ def serve(port: int = PORT) -> None:
         logging.getLogger().setLevel(logging.INFO)
     except OSError:
         pass
-    # restarts in the last 2 minutes (passed on through execv): more than 3 means something keeps
-    # changing; then stay up instead of restarting again
+    # restarts in the last 2 minutes (passed on through execv): 3 or more means something keeps
+    # changing; then the next restart waits for things to stay quiet longer (never "no more restarts":
+    # that left boxes on the old line-up for good after a long "Build all changed", 30 Nov)
     now = time.time()
     recent = [float(t) for t in os.environ.get("GETSOME_HEADEND_RESTARTS", "").split(",") if t]
     recent = [t for t in recent if now - t < 120]
-    auto_restart = len(recent) < 3
-    if not auto_restart:
-        _log.warning("restarted %d times in 2 minutes: not restarting automatically for now", len(recent))
+    settle = SETTLE_SECONDS if len(recent) < 3 else 120
+    if len(recent) >= 3:
+        _log.warning("restarted %d times in 2 minutes: the next restart waits for 2 quiet minutes", len(recent))
     server = None
     for attempt in range(20):                     # a copy being replaced may still hold the port briefly
         try:
@@ -493,7 +500,7 @@ def serve(port: int = PORT) -> None:
             time.sleep(0.5)
     server.restart = False
     started_sig = _signature()
-    pidfile().write_text(f"{os.getpid()}\n{_code_version()}")
+    _write_pidfile(_lineup_signature())
     threading.Thread(target=_discovery, args=(server,), name="discovery", daemon=True).start()
 
     def warm():                          # On Demand's catalog: ready before a box asks for it
@@ -517,20 +524,25 @@ def serve(port: int = PORT) -> None:
         nonlocal started_sig
         awake = None
         last_upkeep = 0.0
+        seen_sig, seen_at = started_sig, time.monotonic()
         while True:
-            time.sleep(15)
-            if auto_restart and _signature() != started_sig:
+            time.sleep(5)
+            sig = _signature()
+            if sig != seen_sig:                # still changing (a build writes one channel after another)
+                seen_sig, seen_at = sig, time.monotonic()
+            if (sig != started_sig and time.monotonic() - seen_at >= settle and not _building()):
                 _log.info("channels or app changed: restarting the sharing service")
                 server.restart = True
                 server.shutdown()          # serve_forever returns in the main thread
                 return
-            if time.monotonic() - last_upkeep > 3600:
+            if time.monotonic() - last_upkeep > 3600 and sig == started_sig:
                 last_upkeep = time.monotonic()
                 try:
                     upkeep.run()
                 except Exception as e:
                     _log.warning("upkeep failed: %s", e)
-                started_sig = _signature()     # our own top-ups don't count as "the channels changed"
+                started_sig = seen_sig = _signature()   # our own top-ups don't count as "the channels changed"
+                _write_pidfile(_lineup_signature())
             try:
                 if server.busy():
                     if awake is None:
@@ -582,6 +594,32 @@ def pidfile() -> Path:
     return paths.data_dir() / "headend.pid"
 
 
+SETTLE_SECONDS = 20      # the channels must stay unchanged this long before the service restarts
+
+
+def _sig_hash(lineup: str) -> str:
+    return hashlib.sha256(lineup.encode()).hexdigest()[:16]
+
+
+def _write_pidfile(lineup: str) -> None:
+    """pid, code version, and the line-up it loaded (so the setup window can tell if it's out of date)."""
+    try:
+        pidfile().write_text(f"{os.getpid()}\n{_code_version()}\n{_sig_hash(lineup)}")
+    except OSError:
+        pass
+
+
+def _building() -> bool:
+    """A build or schedule update holds the upkeep lock (any process): don't restart in the middle."""
+    from . import assets_gen, upkeep
+
+    try:
+        pid = int(upkeep._lock().read_text().strip() or "0")
+    except (OSError, ValueError):
+        return False
+    return bool(pid) and pid != os.getpid() and assets_gen._pid_alive(pid)
+
+
 def _code_version() -> str:
     return paths.version()
 
@@ -596,6 +634,11 @@ def ensure_current() -> None:
         return
     if len(lines) < 2 or lines[1] != _code_version():
         _log.info("restarting the sharing service (it was running older code)")
+        disable_process_only()
+        enable()
+    elif (len(lines) < 3 or lines[2] != _sig_hash(_lineup_signature())) and not _building():
+        # it's still on an older line-up (it restarts itself normally; this catches one that didn't)
+        _log.info("restarting the sharing service (the channels changed since it started)")
         disable_process_only()
         enable()
 

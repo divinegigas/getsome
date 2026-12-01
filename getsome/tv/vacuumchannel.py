@@ -1,8 +1,8 @@
 """Channel 1 in TV mode: tune in and VacuumTube opens (getsome/vacuumtube.py); close it and you're back on the cable.
 
 States (self.mode):
-  "intro"     a neon card with a glowing valve and a short countdown, then VacuumTube starts (OK starts it at
-              once; changing channel during the countdown just carries on surfing)
+  "intro"     a neon card with a glowing valve and an "Open VacuumTube" button, like the On Demand channels:
+              OK opens it, changing channel just carries on surfing (owner's choice, 1 Dec: no countdown)
   "missing"   not on this computer: OK downloads it (the AppImage from VacuumTube's GitHub Releases)
   "download"  download progress;  "flatpak": installing the Flatpak from Flathub (the fallback)
   "offline"   NO NETWORK: this channel needs the internet (everything else works without it); OK tries again
@@ -26,11 +26,11 @@ from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QRadial
 
 from .. import vacuumtube as vt
 from ..brand import QColor
+from .ondemand import _pill
 from .overlays import draw_neon, font
 
 _log = logging.getLogger("getsome.tv.vacuumtube")
 
-COUNTDOWN = 3.5          # seconds of card before it starts by itself
 QUICK_FAIL = 10.0        # exiting this soon with an error = it couldn't start
 
 PINK = QColor(255, 43, 214)
@@ -46,6 +46,7 @@ class VacuumChannel:
         self.title = ""
         self.lines: list[str] = []
         self.hint = ""
+        self.button = ""                        # the OK button's label ("" = none)
         self.progress: float | None = None      # 0..1, or None
         self.inst: vt.Install | None = None
         self.proc = None
@@ -53,7 +54,6 @@ class VacuumChannel:
         self.extracted = False                  # second try: the AppImage unpacked instead of mounted
         self.retry = "find"                     # what OK does on the error card: find | flatpak
         self._busy = False                      # a download / install thread is running
-        self.auto = True                        # the intro counts down and starts it by itself
 
     # ------------------------------------------------------------------ state
     @property
@@ -68,26 +68,28 @@ class VacuumChannel:
         return self.active
 
     def _set(self, mode: str, title: str = "", lines: list[str] | None = None, hint: str = "") -> None:
+        """hint "OK  Open it      ▲▼  keep surfing": the OK part becomes the button, the rest stays as a hint."""
         self.mode, self.since = mode, time.monotonic()
-        self.title, self.lines, self.hint = title, lines or [], hint
+        self.title, self.lines = title, lines or []
+        self.button = ""
+        if hint.startswith("OK  "):
+            self.button, _, hint = hint[4:].partition("      ")
+        self.hint = hint.strip()
         self.tv.video.update()
 
-    def start(self, auto: bool = True) -> None:
-        """Tuned to the channel (auto=False: it was just closed and there's nowhere else to go, so wait for OK)."""
+    def start(self, again: bool = False) -> None:
+        """Tuned to the channel (again: VacuumTube just closed and there's no other channel to go back to)."""
         self.extracted = False
-        self.auto = auto
         if self._busy:
             return                              # a download carries on; its card comes back
         self.inst = vt.find()
         if self.inst is not None:
-            if auto:
-                self._set("intro", "NOW TUNING", [f"Opening {vt.NAME}…"], "OK  open now      ▲▼  keep surfing")
-            else:
-                self._set("intro", "READY", [f"Press OK to open {vt.NAME} again."], "OK  open      ▲▼  keep surfing")
+            self._set("intro", "READY" if again else "ON AIR", ["YouTube on the big screen, made for the remote."],
+                      f"OK  ▶  Open {vt.NAME}      ▲▼  keep surfing")
         else:
             self._set("missing", "NOT INSTALLED",
                       [f"{vt.NAME} isn't on this computer yet.", "It's a free app for YouTube on the TV."],
-                      "OK  download it  (about 120 MB, once)      ▲▼  keep surfing")
+                      "OK  Download it  (about 120 MB, once)      ▲▼  keep surfing")
 
     def leave(self) -> None:
         if self.proc is not None:
@@ -98,14 +100,12 @@ class VacuumChannel:
 
     def tick(self) -> None:
         """Called by the TV window's animation timer (every frame while this channel is on)."""
-        if self.mode == "intro" and self.auto and time.monotonic() - self.since >= COUNTDOWN and not self.tv.tuning:
-            self.open()
-        elif self.running and self.proc is not None:
+        if self.running and self.proc is not None:
             if self.mode == "starting" and time.monotonic() - self.started > 4:
                 self._set("running", f"{vt.NAME.upper()} IS ON",
                           [f"Close {vt.NAME} to come back to the cable.",
                            "Game controller: Select / View comes back at once."],
-                          f"OK  bring {vt.NAME} to the front      ▲▼  back to the cable")
+                          f"OK  Bring {vt.NAME} to the front      ▲▼  back to the cable")
             rc = self.proc.poll()
             if rc is not None:
                 self._ended(rc)
@@ -167,7 +167,7 @@ class VacuumChannel:
                 self.retry = "flatpak"
                 self._set("error", "NO PICTURE", [f"The {vt.NAME} AppImage wouldn't start on this computer.",
                                                   "The Flatpak version usually does."],
-                          "OK  install the Flatpak instead      ▲▼  keep surfing")
+                          "OK  Install the Flatpak instead      ▲▼  keep surfing")
             else:
                 self._error(f"{vt.NAME} closed as it started. Details: {vt.log_path().name} in the logs folder.")
             return
@@ -176,7 +176,7 @@ class VacuumChannel:
 
     def _error(self, why: str) -> None:
         self.retry = "find"
-        self._set("error", "NO PICTURE", _wrap(why), "OK  try again      ▲▼  keep surfing")
+        self._set("error", "NO PICTURE", _wrap(why), "OK  Try again      ▲▼  keep surfing")
 
     # ------------------------------------------------------------------ getting it
     def get(self, flatpak: bool = False) -> None:
@@ -233,7 +233,7 @@ class VacuumChannel:
         if result[0] == "offline":
             self._set("offline", "NO NETWORK", ["This channel needs the internet.",
                                                 "Every other channel works without it."],
-                      "OK  try again      ▲▼  keep surfing")
+                      "OK  Try again      ▲▼  keep surfing")
         elif result[0] == "error":
             self._error(result[1])
         else:
@@ -271,9 +271,18 @@ class VacuumChannel:
         if self.mode in ("download", "flatpak"):
             _progress(p, QRectF(x + 6 * u, y + 4 * u, w * 0.44, 22 * u), self.progress, t)
             y += 60 * u
-        if self.mode == "intro" and self.auto:
-            left = max(0.0, COUNTDOWN - (t - self.since))
-            _progress(p, QRectF(x + 6 * u, y + 4 * u, w * 0.30, 10 * u), 1 - left / COUNTDOWN, t)
+        if self.button:
+            # the same pill as On Demand's buttons, selected, with a slow glow so it reads as "press me"
+            label = f"OK   {self.button}"
+            p.setFont(font("text", int(68 * u * 0.46)))
+            bw = max(360 * u, p.fontMetrics().horizontalAdvance(label) + 120 * u)
+            r = QRectF(x + 6 * u, max(y + 16 * u, h * 0.66), bw, 68 * u)
+            pulse = 0.5 + 0.5 * math.sin(t * 2.4)
+            halo = r.adjusted(-10 * u, -10 * u, 10 * u, 10 * u)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 43, 214, int(30 + 50 * pulse)))
+            p.drawRoundedRect(halo, halo.height() / 2, halo.height() / 2)
+            _pill(p, r, label, True, u)
         if self.hint:
             p.setFont(font("text", int(28 * u)))
             p.setPen(QColor(0, 240, 255, 200))
@@ -281,8 +290,8 @@ class VacuumChannel:
         p.restore()
 
     def _title(self, t: float) -> str:
-        if self.mode == "intro":
-            return f"CHANNEL {self.tv.channels[self.tv.index].number}  ·  {self.title}" if self.tv.channels else self.title
+        if self.mode == "intro" and self.tv.channels:
+            return f"CHANNEL {self.tv.channels[self.tv.index].number}  ·  {self.title}"
         if self.mode == "starting":
             return self.title + "." * (1 + int(t * 2.5) % 3)
         return self.title

@@ -1354,7 +1354,7 @@ class TVWindow(QMainWindow):
         if back_to_cable and self.channels[idx].network_type != VTUBE_TYPE:
             self.tune(idx)
         elif back_to_cable:                 # no other channel to go to: wait on the card
-            self.vtube.start(auto=False)
+            self.vtube.start(again=True)
         else:
             self.video.update()
 

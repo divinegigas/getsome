@@ -28,7 +28,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | 6 Stretch: commercials at real break points | ✅ v2: cards (promos, trivia, lineups, on this day), five-beat product ads, six music styles · owner liked promo cards, found v1 product ads weak; **v2 not yet reported on** |
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | 🔨 **built, waiting on the owner's first test**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
-| VacuumTube on channel 1 (1 Dec) | 🔨 **built, waiting on the owner's first test**: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
+| VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | Music On Demand (29 Nov) | 🔨 **built, waiting on the owner's first test**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
 | On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 (now 4) preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
 | Added along the way | ✅ movie channels, films in TV channels, up-next bumpers, 5 intermission looks, audio/subtitle menu, 20 guide tracks (RPG + metal/rock/punk/reggae/ska), guide preview window + sound toggle, exit menu, keep-awake, every-episode rotation, clean-up tool, new-episode check, usage dots in pickers, one-click updater, app menu + desktop shortcut, rename to Neon Cable 42 |
@@ -658,7 +658,8 @@ It doesn't need to look official, it needs to be stylish (our own neon card, no 
   it they're started with `APPIMAGE_EXTRACT_AND_RUN=1` (unpack to /tmp each time, slower, otherwise the same).
 - `getsome/tv/vacuumchannel.py`: the channel in TV mode (type `getsome_vacuumtube`, setting `vacuumtube_channel`,
   default 1, 0 in XCable). A synthwave card (striped sun, rolling grid, a drawn glowing valve, VACUUM/TUBE in neon)
-  with states: intro (3.5 s countdown then it opens; OK opens at once; ▲▼ during the countdown just keeps surfing),
+  with states: intro (an "OK ▶ Open VacuumTube" button like the On Demand channels; ▲▼ keeps surfing. **Owner,
+  1 Dec, after the first test: "works great"; a button instead of the first version's countdown bar**),
   not installed (OK downloads), downloading (progress bar), installing the Flatpak, NO NETWORK (OK tries again),
   error (OK tries again, or "install the Flatpak instead" when the AppImage won't run), starting, running.
   While it's open nothing of ours decodes (video stopped, hiss off). When it exits we come back to the front and tune

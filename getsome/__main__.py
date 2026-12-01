@@ -75,6 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     sc = sub.add_parser("scan", help="show what Neon Cable 42 finds in a TV folder (changes nothing)")
     sc.add_argument("folder", type=Path)
 
+    sm = sub.add_parser("scan-movies", help="read the movie folders (like Rescan in Add movies) and say what was "
+                                            "found, and what was left out and why")
+    sm.add_argument("--find", metavar="WORDS", help="explain what happened to the video files whose names contain "
+                                                     "these words (also looks for them outside the movie folders)")
+
     add = sub.add_parser("add-channel", help="add a 24-hour channel from show folders")
     add.add_argument("number", type=int)
     add.add_argument("name")
@@ -156,6 +161,9 @@ def main(argv: list[str] | None = None) -> int:
         ready = [n for k, n, _p in assets_gen.ready_tracks()]
         print(f"{len(ready)} guide tracks ready: {', '.join(ready)}")
         return rc
+
+    if cmd == "scan-movies":
+        return _scan_movies(args.find)
 
     if cmd == "scan":
         from . import media_index
@@ -271,6 +279,75 @@ def main(argv: list[str] | None = None) -> int:
 
     p.print_help()
     return 2
+
+
+
+def _scan_movies(find: str | None) -> int:
+    """`scan-movies [--find WORDS]`: the movie rescan, explained (a fallback for the GUI's Rescan)."""
+    import os
+    import re
+
+    from . import library, media_index
+
+    folders = library.movie_folders()
+    if not folders:
+        print("No movie folders yet: add them in the setup window (Settings → Movie library folders).")
+        return 1
+    print("Movie folders:")
+    for f in folders:
+        print(f"   {f}" + ("" if Path(f).is_dir() else "   <- NOT THERE (drive unplugged?)"))
+    movies = library.scan_movie_library()
+    left = library.movies_left_out()
+    print(f"\nFound {len(movies)} movies (saved: the setup window and On Demand use this scan).")
+    problems = [x for x in left if x[1] not in media_index.EXTRA_REASONS]
+    if problems:
+        print("\nLeft out:")
+        for path, why in problems:
+            print(f"   {path}\n      {why}")
+    if not find:
+        return 0
+
+    words = [w for w in re.split(r"[\s._-]+", find.lower()) if w]
+
+    def matches(name: str) -> bool:
+        low = re.sub(r"[._-]+", " ", name.lower())
+        return all(w in low for w in words)
+
+    taken = {os.path.realpath(m.path): m for m in movies}
+    why_left = {os.path.realpath(p): why for p, why in left}
+    roots = [os.path.realpath(f).rstrip("/") + "/" for f in folders]
+    print(f"\nFiles with \"{find}\" in their name:")
+    seen = 0
+    places = [Path.home()] + [p for p in (Path("/run/media"), Path("/media"), Path("/mnt")) if p.is_dir()]
+    done = set()
+    for n, place in enumerate([Path(f) for f in folders] + places):
+        for r, dirs, files in os.walk(place, followlinks=False):
+            if n >= len(folders):              # outside the movie folders: skip hidden ones (~/.cache…)
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for f in files:
+                p = Path(r) / f
+                real = os.path.realpath(p)
+                if real in done or not matches(f) or p.suffix.lower() in media_index.SIDE_FILES:
+                    continue
+                done.add(real)
+                seen += 1
+                inside = any(real.startswith(rt) for rt in roots)
+                if real in taken:
+                    m = taken[real]
+                    print(f"   OK   {p}\n        listed as “{m.label}”")
+                elif not inside:
+                    print(f"   --   {p}\n        not inside any movie folder above, so it isn't scanned")
+                else:
+                    why = why_left.get(real) or next((w for q, w in why_left.items() if real.startswith(q + "/")), "")
+                    rel = Path(real[len(next(rt for rt in roots if real.startswith(rt))):])
+                    if not why and any(part.startswith(".") for part in rel.parts):
+                        why = "hidden (its name, or a folder it's in, starts with a dot)"
+                    if not why and p.suffix.lower() not in media_index.VIDEO_EXTS:
+                        why = f"not a video type it plays ({p.suffix.lower() or 'no extension'})"
+                    print(f"   NO   {p}\n        {why or 'not taken, reason unknown (please report this line)'}")
+    if not seen:
+        print("   none found in the movie folders, your home folder or plugged-in drives")
+    return 0
 
 
 if __name__ == "__main__":

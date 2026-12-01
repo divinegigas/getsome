@@ -331,6 +331,10 @@ in "… Short" / "… The Other" stay; `is_extra_name` never drops an SxxEyy epi
 folders (`AMBIGUOUS_DIRS`) are extras only inside a film's own folder, not at the top. More video types
 (.m2t, .mk3d, .qt, .mxf…). CACHE_VERSION not bumped (format unchanged; old caches just miss a few films).
 Idea if wanted later: convert disc rips to .mkv into the app's own data folder (never next to the media).
+Then the owner said they were already .mp4, so this wasn't the cause; still unknown. Added `scan-movies
+[--find WORDS]` (CLI fallback): rescans like the GUI, prints found/left-out, and for every file whose name
+has the words (in the movie folders, ~ and /run/media, /media, /mnt) says OK + listed title / NO + reason
+(incl. hidden dot-folders) / "--" not inside any movie folder. **Waiting on the owner's output.**
 
 **Boxes stuck on the old line-up after rebuilding (30 Nov, owner report)**: the sharing service restarts
 itself when the channels change (FS42's StationManager is a borg singleton that loads the confs once per

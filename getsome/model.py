@@ -296,8 +296,8 @@ def guide_number() -> int:
     return int(settings.load().get("guide_channel") or 0)
 
 
-# Channels 1-5 belong to the built-in channels (owner's line-up, 29 Nov): 3 Music, 4 On Demand, 5 the guide,
-# 1 and 2 kept for channels still to come. New channels start above them.
+# Channels 1-5 belong to the built-in channels (owner's line-up, 29 Nov; 1 Dec): 1 VacuumTube (not XCable),
+# 2 Audiobooks, 3 Music, 4 On Demand, 5 the guide. New channels start above them.
 RESERVED_UP_TO = 5
 
 
@@ -305,7 +305,9 @@ def builtin_numbers() -> set[int]:
     from . import settings
 
     s = settings.load()
-    return {int(s.get(k) or 0) for k in ("guide_channel", "ondemand_channel", "music_channel", "book_channel")} - {0}
+    keys = ("guide_channel", "ondemand_channel", "music_channel", "book_channel") + (() if paths.XCABLE
+                                                                                     else ("vacuumtube_channel",))
+    return {int(s.get(k) or 0) for k in keys} - {0}
 
 
 def builtin_name(n: int) -> str:
@@ -314,7 +316,9 @@ def builtin_name(n: int) -> str:
 
     s = settings.load()
     for key, name in (("guide_channel", "the TV guide"), ("ondemand_channel", "On Demand"), ("music_channel", "Music"),
-                      ("book_channel", "Audiobooks")):
+                      ("book_channel", "Audiobooks"), ("vacuumtube_channel", "VacuumTube")):
+        if key == "vacuumtube_channel" and paths.XCABLE:
+            continue
         if n and int(s.get(key) or 0) == n:
             return name
     return ""

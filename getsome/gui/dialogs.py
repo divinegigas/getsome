@@ -1067,6 +1067,8 @@ class SettingsDialog(QDialog):
                            "starts."))
 
         self._music_ui(lay)
+        if not paths.XCABLE:
+            self._vacuumtube_ui(lay)
 
         lay.addWidget(h2("Commercial breaks"))
         row = QHBoxLayout()
@@ -1395,6 +1397,78 @@ class SettingsDialog(QDialog):
         self._books_ui(lay)
         self._make_room_ui(lay)
 
+    def _vacuumtube_ui(self, lay) -> None:
+        """Settings → VacuumTube: its channel, where it was found, and Download / Install the Flatpak."""
+        from .. import vacuumtube as vt
+
+        lay.addWidget(h2("VacuumTube (YouTube on the TV)"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("VacuumTube channel"))
+        self.vt_ch = QSpinBox()
+        self.vt_ch.setRange(0, 999)
+        self.vt_ch.setSpecialValueText("none")
+        self.vt_ch.setValue(int(self.s.get("vacuumtube_channel", 1) or 0))
+        self.vt_ch.setFixedWidth(110)
+        row.addWidget(self.vt_ch)
+        row.addStretch(1)
+        self.vt_get = button("Download VacuumTube")
+        self.vt_get.clicked.connect(lambda: self._get_vacuumtube(False))
+        row.addWidget(self.vt_get)
+        self.vt_flat = button("Install the Flatpak instead")
+        self.vt_flat.clicked.connect(lambda: self._get_vacuumtube(True))
+        self.vt_flat.setVisible(bool(vt.flatpak_bin()))
+        row.addWidget(self.vt_flat)
+        lay.addLayout(row)
+        self.vt_status = hint("")
+        lay.addWidget(self.vt_status)
+        self._vt_status()
+        taken = next((c for c in model.load() if c.number == self.vt_ch.value()), None)
+        lay.addWidget(hint(
+            "VacuumTube is a free, separate app that shows YouTube the way it looks on a smart TV, made for remotes "
+            "and controllers. Tune to this channel and it opens; close it (BACK on its home screen, or Select / "
+            "View on a game controller) and you're back on the cable. If it isn't on this computer, the channel "
+            "offers to download it (from its GitHub page; the Flatpak from Flathub if the download won't run). "
+            "This channel is the only part of the app that uses the internet."
+            + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
+
+    def _vt_status(self) -> None:
+        from .. import vacuumtube as vt
+
+        inst = vt.find()
+        if inst is None:
+            self.vt_status.setText("Not on this computer yet.")
+            self.vt_get.setText("Download VacuumTube")
+        else:
+            how = {"appimage": "AppImage", "system": "installed app", "flatpak": "Flatpak"}[inst.kind]
+            self.vt_status.setText(f"Found: {how}  ({inst.where})")
+            self.vt_get.setText("Download the newest VacuumTube" if inst.ours else "Download the AppImage anyway")
+
+    def _get_vacuumtube(self, flatpak: bool) -> None:
+        from .workers import VacuumTubeWorker
+
+        if getattr(self, "_vt_worker", None) is not None and self._vt_worker.isRunning():
+            return
+        self.vt_get.setEnabled(False)
+        self.vt_flat.setEnabled(False)
+        self.vt_status.setText("Connecting…")
+        w = VacuumTubeWorker(flatpak)
+        w.progress.connect(self.vt_status.setText)
+
+        def done(_where: str) -> None:
+            self.vt_get.setEnabled(True)
+            self.vt_flat.setEnabled(True)
+            self._vt_status()
+
+        def failed(why: str) -> None:
+            self.vt_get.setEnabled(True)
+            self.vt_flat.setEnabled(True)
+            self.vt_status.setText(f"Couldn't get VacuumTube: {why}")
+
+        w.finished_ok.connect(done)
+        w.failed.connect(failed)
+        self._vt_worker = w
+        w.start()
+
     def _books_ui(self, lay) -> None:
         """Settings → Audiobooks: the audiobook folders, Scan audiobooks now, the channel and the speed."""
         from .. import booklib
@@ -1469,8 +1543,9 @@ class SettingsDialog(QDialog):
         if not clash:
             return
         row = QHBoxLayout()
-        note = hint(f"Channels 1–{model.RESERVED_UP_TO} are for the built-in channels (2 Audiobooks, 3 Music, "
-                    f"4 On Demand, 5 the guide; 1 is kept for a channel still to come), but {len(clash)} of your channels use "
+        first = "1 VacuumTube, " if not paths.XCABLE else ""
+        note = hint(f"Channels 1–{model.RESERVED_UP_TO} are for the built-in channels ({first}2 Audiobooks, 3 Music, "
+                    f"4 On Demand, 5 the guide), but {len(clash)} of your channels use "
                     "those numbers, so the built-in ones are hidden there.")
         row.addWidget(note, 1)
         btn = button(f"Move my channels up to start at {model.RESERVED_UP_TO + 1}…")
@@ -1568,6 +1643,8 @@ class SettingsDialog(QDialog):
         self.s["music_visualizer"] = self.music_viz.currentData()
         self.s["book_folders"] = [self.book_folders.item(i).text() for i in range(self.book_folders.count())]
         self.s["book_channel"] = self.book_ch.value()
+        if hasattr(self, "vt_ch"):
+            self.s["vacuumtube_channel"] = self.vt_ch.value()
         self.s["book_speed"] = float(self.book_speed.currentData())
         self.s["launch_into_tv"] = self.launch_tv.isChecked()
         self.s["remember_last_channel"] = self.remember.isChecked()

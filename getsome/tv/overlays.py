@@ -216,6 +216,7 @@ class OverlayRenderer:
         self.vod = None              # OnDemand (tv/ondemand.py)
         self.mod = None              # MusicDemand (tv/musicdemand.py)
         self.abk = None              # BookDemand (tv/bookdemand.py)
+        self.vtube = None            # VacuumChannel (tv/vacuumchannel.py), channel 1
 
     def paint(self, p: QPainter, w: int, h: int) -> None:
         s = self.s
@@ -255,6 +256,8 @@ class OverlayRenderer:
             self.mod.paint(p, w, h)
         if self.abk is not None and self.abk.mode is not None:
             self.abk.paint(p, w, h)
+        if self.vtube is not None and self.vtube.mode is not None:
+            self.vtube.paint(p, w, h)
         self.noise.draw(p, w, h, s.static_shown)
 
         unit = h / 1080.0

@@ -255,9 +255,10 @@ class MainWindow(QMainWindow):
 
         s = settings.load()
         mine = {c.number for c in model.load()}
-        bits = [f"{int(s.get(k) or 0)} {name}" for k, name in (("book_channel", "Audiobooks"),
-                                                              ("music_channel", "Music"), ("ondemand_channel", "On Demand"),
-                                                              ("guide_channel", "TV guide"))
+        keys = ((() if paths.XCABLE else (("vacuumtube_channel", "VacuumTube"),))
+                + (("book_channel", "Audiobooks"), ("music_channel", "Music"), ("ondemand_channel", "On Demand"),
+                   ("guide_channel", "TV guide")))
+        bits = [f"{int(s.get(k) or 0)} {name}" for k, name in keys
                 if int(s.get(k) or 0) and int(s.get(k) or 0) not in mine]
         return ("Built-in channels: " + "  ·  ".join(bits) + " (see Settings)." if bits
                 else "Built-in channels are off or covered by your own (see Settings).")

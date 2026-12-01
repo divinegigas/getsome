@@ -63,6 +63,9 @@ DEFAULTS: dict[str, Any] = {
     "ondemand_channel": 4,
     "music_channel": 3,
     "book_channel": 2,
+    # Channel 1 opens VacuumTube, a separate app for YouTube on the TV (getsome/vacuumtube.py; downloaded
+    # when you first press OK there). Not in XCable.
+    "vacuumtube_channel": 0 if paths.XCABLE else 1,
     "channel_layout": 0,
     # On Demand: seconds resting on a title before its preview starts (0 = no previews), seconds of preview
     # before it carries on as the real thing (0 = only when OK is pressed), and two volumes as a percent of

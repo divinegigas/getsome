@@ -24,7 +24,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMainWindow
 
@@ -38,6 +38,7 @@ from .mpv_widget import MpvWidget
 from .bookdemand import BookDemand
 from .musicdemand import MusicDemand
 from .ondemand import OnDemand
+from .vacuumchannel import VacuumChannel
 from .overlays import OverlayRenderer, OverlayState, load_fonts
 
 _log = logging.getLogger("getsome.tv")
@@ -51,7 +52,8 @@ GUIDE_TYPE = "getsome_guide"
 ONDEMAND_TYPE = "getsome_ondemand"    # the On Demand preview channel (tv/ondemand.py)
 MUSIC_TYPE = "getsome_music"          # the Music channel (tv/musicdemand.py)
 BOOK_TYPE = "getsome_books"           # the Audiobooks channel (tv/bookdemand.py)
-BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE)
+VTUBE_TYPE = "getsome_vacuumtube"     # channel 1: opens VacuumTube (tv/vacuumchannel.py)
+BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE)
 CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until this much is left
 
 
@@ -59,6 +61,8 @@ from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 
 
 class TVWindow(QMainWindow):
+    vtube_ready = Signal(object)        # a VacuumTube download / install finished (from its thread)
+
     def __init__(self, windowed: bool = False, start_channel: int | None = None):
         super().__init__()
         self.setWindowTitle(f"{paths.APP_NAME} TV")
@@ -109,6 +113,9 @@ class TVWindow(QMainWindow):
         self.abk = BookDemand(self)      # Audiobooks: the same screens, for books
         self.renderer.abk = self.abk
         self.audio = (self.mod, self.abk)
+        self.vtube = VacuumChannel(self)  # channel 1: VacuumTube
+        self.renderer.vtube = self.vtube
+        self.vtube_ready.connect(self.vtube.got)
         self.awake = KeepAwake()
         self.last_input = time.monotonic()
         self.awake_timer = QTimer(self, interval=60_000, timeout=self._check_awake)
@@ -222,8 +229,11 @@ class TVWindow(QMainWindow):
                         self.renderer.guide.now_playing = assets_gen.track_name(path)
                 except Exception:
                     pass
+        if self.vtube.active:
+            self.vtube.tick()
         if (self.music_menu.open or self.menu.open or self.exit_menu.open or self.state.animating()
-                or self.state.static_shown > 0.001 or self.vod.animating() or any(a.animating() for a in self.audio)):
+                or self.state.static_shown > 0.001 or self.vod.animating() or any(a.animating() for a in self.audio)
+                or self.vtube.animating()):
             self.video.update()
 
     # ------------------------------------------------------------------ tuning
@@ -235,6 +245,8 @@ class TVWindow(QMainWindow):
         for a in self.audio:
             if a.mode:
                 a.leave()                   # ...or off Music / Audiobooks
+        if self.vtube.active:
+            self.vtube.leave()              # ...or off channel 1 (closes VacuumTube if it's open)
         index %= len(self.channels)
         if index != self.index:
             self.prev_index = self.index
@@ -263,7 +275,8 @@ class TVWindow(QMainWindow):
         self.state.pin_error = False
         self._tick_relock()
         self._apply_lock()
-        self._save_state()
+        if ch.network_type != VTUBE_TYPE:   # never start TV mode straight into VacuumTube
+            self._save_state()
         self._load_now(self.token)
 
     def _load_now(self, token: int):
@@ -301,6 +314,13 @@ class TVWindow(QMainWindow):
         if ch.network_type == BOOK_TYPE:
             self.seg = None
             self.abk.start_promo()
+            self._finish_tuning(token)
+            return
+
+        if ch.network_type == VTUBE_TYPE:
+            self.seg = None
+            self.video.stop()
+            self.vtube.start()
             self._finish_tuning(token)
             return
 
@@ -1156,6 +1176,10 @@ class TVWindow(QMainWindow):
         except Exception as e:          # a controller must never take TV mode down
             _log.warning("game controller: %s", e)
             return
+        if actions and self.vtube.running:
+            if "guide" in actions:      # Select / View: close VacuumTube, back to the cable
+                self.vtube.close_app()
+            return
         if not actions or not self.isActiveWindow():
             return                      # drained either way; only act while we're in front
         for action in actions:
@@ -1230,6 +1254,9 @@ class TVWindow(QMainWindow):
             if self.vod.key(action, digit):
                 self.video.update()
                 return True
+        if self.vtube.active and self.vtube.key(action):
+            self.video.update()
+            return True
         if digit is not None:
             self._digit(digit)
             return True
@@ -1294,6 +1321,9 @@ class TVWindow(QMainWindow):
         bk = int(self.settings.get("book_channel") or 0)
         if bk and all(c.number != bk for c in chans):
             chans.append(fs42.Channel(bk, "Audiobooks", BOOK_TYPE))
+        vt = 0 if paths.XCABLE else int(self.settings.get("vacuumtube_channel") or 0)
+        if vt and all(c.number != vt for c in chans):
+            chans.append(fs42.Channel(vt, "VacuumTube", VTUBE_TYPE))
         chans.sort(key=lambda c: c.number)
         return chans, real
 
@@ -1312,11 +1342,27 @@ class TVWindow(QMainWindow):
             return
         self.tune(self._cable_index())
 
+    def vtube_returned(self, back_to_cable: bool = False) -> None:
+        """VacuumTube closed: our window to the front again, and (normally) back to the channel before."""
+        if self.windowed:
+            self.showNormal()
+        else:
+            self.showFullScreen()
+        self.raise_()
+        self.activateWindow()
+        idx = self._cable_index()
+        if back_to_cable and self.channels[idx].network_type != VTUBE_TYPE:
+            self.tune(idx)
+        elif back_to_cable:                 # no other channel to go to: wait on the card
+            self.vtube.start(auto=False)
+        else:
+            self.video.update()
+
     def _cable_index(self) -> int:
         """The channel to go back to from On Demand: the one you switched from (never the On Demand
         channel itself; then the one before it, or the first real channel)."""
         idx = self.index
-        away = (ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE)
+        away = (ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE)
         if self.channels and self.channels[idx].network_type in away:
             prev = self.prev_index
             if prev is not None and prev < len(self.channels) and self.channels[prev].network_type not in away:
@@ -1596,6 +1642,7 @@ class TVWindow(QMainWindow):
 
     def closeEvent(self, ev):
         self._closing = True
+        self.vtube.leave()
         self.vod.shutdown()
         self.mod.shutdown()
         self.abk.shutdown()

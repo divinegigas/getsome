@@ -31,6 +31,34 @@ class ScanWorker(QThread):
             self.failed.emit(str(e))
 
 
+class VacuumTubeWorker(QThread):
+    """Settings → VacuumTube: download the AppImage (or flatpak=True: install the Flatpak)."""
+    progress = Signal(str)
+    finished_ok = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, flatpak: bool = False):
+        super().__init__()
+        self.flatpak = flatpak
+
+    def run(self):
+        from .. import vacuumtube as vt
+
+        try:
+            if self.flatpak:
+                inst = vt.install_flatpak(lambda what: self.progress.emit(what + "…"))
+                self.finished_ok.emit(inst.where)
+            else:
+                def prog(done, total):
+                    self.progress.emit(f"Downloading… {done / 1e6:.0f}" + (f" of {total / 1e6:.0f} MB" if total else " MB"))
+                self.finished_ok.emit(str(vt.download(prog)))
+        except vt.VTError as e:
+            self.failed.emit(str(e))
+        except Exception as e:
+            _log.exception("VacuumTube download failed")
+            self.failed.emit(str(e))
+
+
 class MusicScanWorker(QThread):
     """Settings → Music → Scan music now (books=True: Audiobooks → Scan audiobooks now)."""
     progress = Signal(int, int, str)

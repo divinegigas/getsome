@@ -84,17 +84,30 @@ _mmemo: tuple[float, list[str], list[LibMovie]] | None = None
 
 def scan_movie_library(progress: Callable[[int, int, str], None] | None = None) -> list[LibMovie]:
     out: list[LibMovie] = []
+    left_out: list[tuple[str, str]] = []
     roots = movie_folders()
     for i, root in enumerate(roots):
         if progress:
             progress(i, len(roots), Path(root).name)
+        if not Path(root).is_dir():
+            left_out.append((root, "this movie folder isn't there (drive unplugged?)"))
+            continue
         try:
-            out += [movie_from_scan(m) for m in media_index.scan_movies(Path(root))]
+            out += [movie_from_scan(m) for m in media_index.scan_movies(Path(root), left_out)]
         except OSError as e:
             _log.warning("cannot read movie folder %s: %s", root, e)
+            left_out.append((root, f"couldn't read it ({e.strerror or e})"))
     _movie_cache().write_text(json.dumps({"version": CACHE_VERSION, "scanned_at": time.time(), "folders": roots,
-                                          "movies": [asdict(m) for m in out]}))
+                                          "movies": [asdict(m) for m in out], "left_out": left_out}))
     return out
+
+
+def movies_left_out() -> list[tuple[str, str]]:
+    """What the last movie scan didn't take, and why: [(path, reason)]."""
+    try:
+        return [tuple(x) for x in json.loads(_movie_cache().read_text()).get("left_out", [])]
+    except (OSError, ValueError):
+        return []
 
 
 def cached_movies() -> list[LibMovie] | None:

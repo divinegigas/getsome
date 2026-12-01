@@ -18,10 +18,29 @@ from dataclasses import dataclass
 from pathlib import Path
 
 VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".m4v", ".mov", ".wmv", ".mpg", ".mpeg", ".ts", ".webm", ".flv", ".divx", ".ogv",
-              ".m2ts", ".mts", ".vob", ".3gp", ".rmvb", ".rm", ".asf", ".f4v", ".m2v", ".ogm", ".mpe", ".dv"}
+              ".m2ts", ".mts", ".vob", ".3gp", ".rmvb", ".rm", ".asf", ".f4v", ".m2v", ".ogm", ".mpe", ".dv",
+              ".m2t", ".mk3d", ".qt", ".mxf", ".mp4v", ".m1v", ".avchd"}
 EXTRA_DIRS = {"extras", "extra", "featurettes", "trailers", "trailer", "behind the scenes", "deleted scenes",
               "interviews", "scenes", "shorts", "other", "others", "samples", "sample", ".actors", "backdrops"}
-EXTRA_SUFFIX = re.compile(r"[-_. ](trailer|sample|featurette|behindthescenes|deleted|interview|scene|short|other|extra)$", re.I)
+# folder names that are extras inside a film's own folder, but may just as well be someone's own folder
+# of films ("Other", "Shorts") when they hold no film next to them
+AMBIGUOUS_DIRS = {"other", "others", "shorts", "scenes", "extra"}
+# Kodi/Plex extras naming: "Film-trailer.mkv", "Film-short.mkv" (a hyphen or underscore right before the
+# word), or "Film.sample.mkv". Not "The Big Short.mkv" or "... - The Other.mkv": those are real titles.
+EXTRA_SUFFIX = re.compile(r"(?:[-_](trailer|sample|featurette|behindthescenes|deleted|interview|scene|short|other|extra)"
+                          r"|[.](trailer|sample))$", re.I)
+# DVD/Blu-ray rips kept as discs: VLC plays them like a disc player, but a channel needs one video file
+# per film (its exact length, starting part-way in, streaming to cable boxes)
+DISC_DIRS = {"video_ts", "bdmv", "audio_ts"}
+DISC_IMAGES = {".iso", ".img", ".bin", ".nrg", ".mdf"}
+DISC_REASON = ("a DVD/Blu-ray copied as a whole disc: turn it into one .mkv file (e.g. with MakeMKV) and rescan")
+EXTRA_DIR_REASON = "a folder of extras (trailers, featurettes…), so its videos are skipped"
+EXTRA_NAME_REASON = "its name marks it as an extra (ends in -trailer, -sample, -short…)"
+EXTRA_REASONS = {EXTRA_DIR_REASON, EXTRA_NAME_REASON}      # skipped on purpose: not a problem
+SIDE_FILES = {".nfo", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tbn", ".srt", ".ass", ".ssa", ".sub", ".idx",
+              ".sup", ".vtt", ".txt", ".xml", ".url", ".ini", ".db", ".json", ".md5", ".sfv", ".nzb", ".torrent",
+              ".pdf", ".log", ".ds_store", ".mp3", ".flac", ".m4a", ".ogg", ".wav", ".aac", ".opus", ".lnk", ".htm",
+              ".html", ".edl", ".chapters", ".vsmeta", ".bif", ".cue"}
 SXE = [re.compile(r"[Ss](\d{1,3})[ ._-]?[Ee](\d{1,4})"), re.compile(r"\b(\d{1,2})[xX](\d{2,3})\b")]
 
 
@@ -175,7 +194,7 @@ def scan_show(folder: Path, include_specials: bool = False) -> Show:
             p = Path(root) / f
             if p.suffix.lower() not in VIDEO_EXTS or f.startswith("."):
                 continue
-            if tv_layout and EXTRA_SUFFIX.search(p.stem):
+            if tv_layout and is_extra_name(p.stem):
                 continue
             eps.append(_episode_info(p))
 
@@ -367,14 +386,54 @@ def read_movie(video: Path) -> Movie:
     return Movie(video, title or stem, year, [], "", None)
 
 
-def scan_movies(root: Path) -> list[Movie]:
-    """Every movie file under root (Kodi/TMM layout or loose files). Extras and trailers are skipped."""
+def is_extra_name(stem: str) -> bool:
+    """A trailer/sample/featurette by its file name. Never a numbered episode (S01E05)."""
+    return bool(EXTRA_SUFFIX.search(stem)) and not any(rx.search(stem) for rx in SXE)
+
+
+def scan_movies(root: Path, left_out: list[tuple[str, str]] | None = None) -> list[Movie]:
+    """Every movie file under root (Kodi/TMM layout or loose files). Extras and trailers are skipped.
+    left_out, if given, gets (path, plain reason) for every file or folder that looked like it could
+    be a film but wasn't taken (so the setup window can say why a film is missing)."""
     out: list[Movie] = []
-    for r, dirs, files in os.walk(Path(root), followlinks=True):
-        dirs[:] = [d for d in dirs if d.lower() not in EXTRA_DIRS and not d.startswith(".")]
+    note = left_out.append if left_out is not None else (lambda _x: None)
+
+    def unreadable(e: OSError):
+        note((getattr(e, "filename", "") or "", "couldn't open this folder (permissions?)"))
+
+    for r, dirs, files in os.walk(Path(root), followlinks=True, onerror=unreadable):
+        # a film's own folder (where "Other"/"Shorts" mean its extras): has a film in it, and isn't the top folder
+        in_film = Path(r) != Path(root) and any(
+            Path(f).suffix.lower() in VIDEO_EXTS and not f.startswith(".") and not is_extra_name(Path(f).stem) for f in files)
+        keep = []
+        for d in dirs:
+            low = d.lower()
+            if d.startswith("."):
+                continue
+            if low in DISC_DIRS:                # a DVD/Blu-ray copied as-is: menus and pieces, not one film
+                if low != "audio_ts":           # (always next to VIDEO_TS, and empty)
+                    note((str(Path(r) / d), DISC_REASON))
+                continue
+            if low in EXTRA_DIRS and (low not in AMBIGUOUS_DIRS or in_film):
+                if any(Path(f).suffix.lower() in VIDEO_EXTS for _r, _d, fs in os.walk(Path(r) / d) for f in fs):
+                    note((str(Path(r) / d), EXTRA_DIR_REASON))
+                continue
+            keep.append(d)
+        dirs[:] = keep
         for f in files:
             p = Path(r) / f
-            if p.suffix.lower() not in VIDEO_EXTS or f.startswith(".") or EXTRA_SUFFIX.search(p.stem):
+            ext = p.suffix.lower()
+            if f.startswith("."):
+                continue
+            if ext in DISC_IMAGES:
+                note((str(p), DISC_REASON))
+                continue
+            if ext not in VIDEO_EXTS:
+                if ext and ext not in SIDE_FILES:
+                    note((str(p), f"not a video type it plays ({ext})"))
+                continue
+            if is_extra_name(p.stem):
+                note((str(p), EXTRA_NAME_REASON))
                 continue
             out.append(read_movie(p))
     out.sort(key=lambda m: (_natural(re.sub(r"^(the|a|an)\s+", "", m.title, flags=re.I)), m.year or 0))

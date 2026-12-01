@@ -317,6 +317,21 @@ address works at home and away (Tailscale on on both). Older apps ignore the new
 without Tailscale, hello JSON, the pairing window. **Untested: the Android build (GitHub only) and a real tailnet.**
 If a box can't reach the Tailscale address, check that the PC's firewall zone for `tailscale0` allows port 4242.
 
+**New films missing after a rescan (1 Dec, owner report)**: they were DVD rips, which VLC plays as discs.
+The movie scan silently ignored disc images (.iso) and would have listed a VIDEO_TS folder's .VOBs as
+separate "films". Channels need one file per film (exact length from ffprobe, starting part-way in, Range
+streaming to boxes), so discs are not supported: `scan_movies(root, left_out)` now records every file or
+folder it passes over with a plain reason (`DISC_DIRS` VIDEO_TS/BDMV, `DISC_IMAGES` .iso/.img…, unknown
+file types not in `SIDE_FILES`, unreadable folders, a missing movie folder); `movies.json` keeps it as
+`left_out` (`library.movies_left_out()`), and "Add movies" → Rescan shows how many were found and new, the
+folders searched, and the left-outs (trailers and extras only as a quiet count; `EXTRA_REASONS`). New films
+go straight into the open list. The owner is told to convert discs to .mkv (MakeMKV). Also fixed false
+"extras": `EXTRA_SUFFIX` now needs the Kodi/Plex style (`-trailer`, `-short`, `.sample`), so titles ending
+in "… Short" / "… The Other" stay; `is_extra_name` never drops an SxxEyy episode; "Other"/"Shorts"/"Scenes"
+folders (`AMBIGUOUS_DIRS`) are extras only inside a film's own folder, not at the top. More video types
+(.m2t, .mk3d, .qt, .mxf…). CACHE_VERSION not bumped (format unchanged; old caches just miss a few films).
+Idea if wanted later: convert disc rips to .mkv into the app's own data folder (never next to the media).
+
 **Boxes stuck on the old line-up after rebuilding (30 Nov, owner report)**: the sharing service restarts
 itself when the channels change (FS42's StationManager is a borg singleton that loads the confs once per
 process), but it restarted every 15 s while confs changed and, after 3 restarts in 2 minutes, set

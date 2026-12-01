@@ -355,6 +355,34 @@ def ensure_library(parent) -> list[library.LibShow] | None:
     return shows
 
 
+def movies_report(parent, found: int, new: int) -> None:
+    """After a movie rescan: how many, where it looked, and what it left out and why."""
+    from .. import media_index
+
+    folders = library.movie_folders()
+    every = library.movies_left_out()
+    left = [x for x in every if x[1] not in media_index.EXTRA_REASONS]
+    extras = len(every) - len(left)
+    text = (f"Found {found} movies" + (f", {new} of them new (added to the top of the list)." if new else ", nothing new.")
+            + "\n\nLooked in:\n" + "\n".join("   " + f for f in folders))
+    box = QMessageBox(QMessageBox.Information if not left else QMessageBox.Warning, "Movies rescanned", text,
+                      parent=parent)
+    if left:
+        reasons: dict[str, int] = {}
+        for _path, why in left:
+            reasons[why] = reasons.get(why, 0) + 1
+        box.setInformativeText("Left out:\n" + "\n".join(f"• {n} × {why}" for why, n in reasons.items())
+                               + "\n\nShow Details… lists them.")
+        box.setDetailedText("\n".join(f"{path}\n    {why}" for path, why in left))
+    elif not new:
+        box.setInformativeText("New films not showing up? Check they're inside one of these folders "
+                               "(Settings → Movie library folders).")
+    if extras:
+        box.setInformativeText((box.informativeText() + "\n\n" if box.informativeText() else "")
+                               + f"({extras} trailers and extras skipped, as they should be.)")
+    box.exec()
+
+
 def ensure_movie_library(parent) -> list[library.LibMovie] | None:
     if not library.movie_folders():
         QMessageBox.information(parent, "Where are your movies?",
@@ -496,9 +524,15 @@ class MoviePicker(QDialog):
 
     def _rescan(self):
         dlg = ScanDialog(self, movies=True)
-        if dlg.exec() == QDialog.Accepted:
-            QMessageBox.information(self, "Movies rescanned",
-                                    f"Found {len(dlg.shows)} movies. Reopen “Add movies” to see them.")
+        if dlg.exec() != QDialog.Accepted:
+            return
+        listed = {self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())}
+        new = [m for m in dlg.shows if m.path not in listed]
+        for m in reversed(new):                    # straight into this list, at the top
+            self._add_item(m, top=True)
+        self._filter()
+        self._count()
+        movies_report(self, len(dlg.shows), len(new))
 
     def _browse(self):
         from .. import media_index

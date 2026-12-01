@@ -28,6 +28,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | 6 Stretch: commercials at real break points | ✅ v2: cards (promos, trivia, lineups, on this day), five-beat product ads, six music styles · owner liked promo cards, found v1 product ads weak; **v2 not yet reported on** |
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | 🔨 **built, waiting on the owner's first test**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
+| VacuumTube on channel 1 (1 Dec) | 🔨 **built, waiting on the owner's first test**: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | Music On Demand (29 Nov) | 🔨 **built, waiting on the owner's first test**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
 | On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 (now 4) preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
 | Added along the way | ✅ movie channels, films in TV channels, up-next bumpers, 5 intermission looks, audio/subtitle menu, 20 guide tracks (RPG + metal/rock/punk/reggae/ska), guide preview window + sound toggle, exit menu, keep-awake, every-episode rotation, clean-up tool, new-episode check, usage dots in pickers, one-click updater, app menu + desktop shortcut, rename to Neon Cable 42 |
@@ -605,7 +606,10 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 - IR remote: key names never reported; the exit menu listens on Backspace / Back / Esc / Q / Stop.
 
 ## Next steps (recommended order)
-0. **Audiobooks: the owner's first test** (see "Audiobooks"; Music On Demand was "perfect" on the first PC),
+0. **VacuumTube on channel 1: the owner's first test** (see "VacuumTube (channel 1)": how leaving it works, and
+   Steam Game Mode on the cable box, are the two things only the owner can check). **Voice search** is parked
+   (see "Voice search (parked)").
+   **Audiobooks: the owner's first test** (see "Audiobooks"; Music On Demand was "perfect" on the first PC),
    then the owner's **idea for channel 1** (subtitles for audiobooks: skipped for now, owner's call).
    **On Demand** is done and confirmed (see "On Demand"); new On Demand requests build on that section.
    The air-mouse click fix ("Remote OK does nothing") is written but held back at the owner's request.
@@ -634,6 +638,54 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## VacuumTube (channel 1) (1 Dec, owner's request)
+Owner's request: "channel 1 could be used to launch into VacuumTube, or if a VacuumTube install is not found it
+could download it". VacuumTube (github.com/shy1132/VacuumTube, free, not ours, not bundled) is an Electron app that
+shows YouTube's TV ("leanback") interface, made for remotes and controllers. **Owner's decisions (1 Dec):** this
+breaks the "offline only" rule for this one channel, and only when the owner presses OK; a "no network" screen on
+an offline or air-gapped computer is fine. **AppImage preferred, Flatpak as the fallback.** Everything from the GUI.
+It doesn't need to look official, it needs to be stylish (our own neon card, no YouTube logo). **Not in XCable.**
+
+- `getsome/vacuumtube.py`: finding it (our download in `apps/` under the data folder, then `VacuumTube*.AppImage` in
+  ~/Applications, ~/Downloads, ~/Desktop, ~/.local/bin, ~; then `vacuumtube` on PATH or /opt/VacuumTube; then the
+  Flatpak `rocks.shy.VacuumTube`, user or system), downloading (`releases/latest` from the GitHub API for the asset
+  and the sha256 `digest` GitHub publishes; if the API says no, e.g. its 60-an-hour limit, the
+  `releases/latest/download/VacuumTube-x86_64.AppImage` link directly, without a checksum), the Flatpak fallback
+  (`flatpak remote-add --user --if-not-exists flathub …` then `flatpak install --user --noninteractive`, no password),
+  starting it (`--fullscreen`; the environment cleaned of our AppImage's Python/Qt/paths; own process group; output in
+  `logs/vacuumtube.log`) and stopping it (the whole group). AppImages need FUSE 2 (libfuse.so.2 and /dev/fuse); without
+  it they're started with `APPIMAGE_EXTRACT_AND_RUN=1` (unpack to /tmp each time, slower, otherwise the same).
+- `getsome/tv/vacuumchannel.py`: the channel in TV mode (type `getsome_vacuumtube`, setting `vacuumtube_channel`,
+  default 1, 0 in XCable). A synthwave card (striped sun, rolling grid, a drawn glowing valve, VACUUM/TUBE in neon)
+  with states: intro (3.5 s countdown then it opens; OK opens at once; ▲▼ during the countdown just keeps surfing),
+  not installed (OK downloads), downloading (progress bar), installing the Flatpak, NO NETWORK (OK tries again),
+  error (OK tries again, or "install the Flatpak instead" when the AppImage won't run), starting, running.
+  While it's open nothing of ours decodes (video stopped, hiss off). When it exits we come back to the front and tune
+  to the channel you came from (`_cable_index`; if there's none, the card waits for OK). Exits within 10 s with an
+  error = it couldn't start: an AppImage is retried once unpacked, then the Flatpak is offered.
+- **Leaving VacuumTube:** its own way out (BACK on YouTube's home screen should offer to exit; untested, VacuumTube's
+  README doesn't say), Alt+F4 on the remote's keyboard, or **Select / View on a game controller** (our gamepad reader
+  reads /dev/input/js* even when we're not in front, so TV mode closes VacuumTube itself). OK on our "it's on" card
+  minimises our window, in case VacuumTube opened behind it.
+- TV mode never remembers channel 1 as the last channel (so it never starts straight into VacuumTube).
+- Settings → On Demand section → "VacuumTube (YouTube on the TV)": the channel number, where it was found,
+  **Download VacuumTube** / **Download the newest VacuumTube**, and **Install the Flatpak instead** (only shown when
+  flatpak exists). VacuumTube also updates itself (its own updater, when it closes).
+- Tested in the sandbox: finding, downloading (114 MB, the direct link, since the sandbox can't reach GitHub's API),
+  the settings, the card in all states (screenshots). **Not tested: VacuumTube actually running** (the sandbox
+  wouldn't run it), how its exit behaves, focus on KDE Wayland, and Steam Game Mode (gamescope shows a game's newest
+  window, so it should take over the screen).
+- Cable box (desktop): works the same, locally (the setting isn't shared from the head-end). Android box: not done
+  (it could open SmartTube or the YouTube app with an intent).
+
+## Voice search (parked, 1 Dec)
+Owner's idea: their remote has a microphone button; speak into On Demand / Music / Audiobooks search. Discussed, then
+parked at their request. Plan if picked up: a "voice" action in the keymap for the mic button; record from the
+remote's dongle (many air-mouse remotes are a USB microphone plus a key press; some only work with Android TV's own
+voice system, which a PC can't use: check with `pactl list short sources` while it's plugged in); offline
+speech-to-text (Vosk ~40 MB, can be limited to words in the library's titles; or whisper.cpp tiny/base); the text goes
+into the existing search, with fuzzy matching. About one session once the remote is known to work.
 
 ## On Demand (28 Nov, built in one session at the owner's request; confirmed working on both PCs)
 A Netflix-style way to watch anything in the library folders, on the main PC and on a desktop cable box

@@ -728,6 +728,14 @@ each enabled one as live with the source and a glowing graphic.
   "your link is on the air" or "your link didn't play, so it used the built-in stream". The owner's working Al
   Jazeera YouTube video is also a built-in backup now. YouTube occasionally restarts a 24/7 stream under a new
   address: then the owner pastes the new one.
+- **Your own live channels (77, 78)** (owner, 2 Dec, once the pasted Al Jazeera link worked: "first time 4 min,
+  then about 8 s like the others"): `newsfeed.CUSTOM` (`my1`, `my2`), built per call by `custom_feed()` from
+  Settings (`news_my<n>_on` / `_channel` 77/78 / `_link` / `_name`, "" = "Live Channel 1"/"2"); `all_feeds()` and
+  `feed_of()` replace `FEEDS` / `BY_KEY` wherever these must be included (enabled, run, prefetch, Settings). No
+  built-in sources: with no link the helper says `nolink` and TV mode shows "NO LINK YET". The guide line is "Live
+  from <host>". A link with no picture gets the radio card by itself (`NewsChannel.sound_only`, from mpv's track
+  list at playback-restart; "LIVE SOUND", no London clock, which is the BBC's only). Tested here with local video
+  and audio-only HLS streams (picture black under llvmpipe as usual; the radio card and banners were right).
 - **Tools** (`apps/` under the data folder, sha256 from GitHub's asset digest): **yt-dlp** (the ~3 MB zipimport
   build, run with our own Python) downloaded the first time a YouTube source is needed; **deno** only if yt-dlp fails
   and there's no JS runtime (node on PATH is used if present; yt-dlp has needed one for YouTube since 2025.11, with

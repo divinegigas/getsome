@@ -79,6 +79,16 @@ DEFAULTS: dict[str, Any] = {
     "news_aje_link": "",
     "news_bbc_link": "",
     "news_ca_link": "",
+    # The owner's own live channels: any link pasted in Settings, with a name of the owner's choosing ("" = "Live
+    # Channel 1"/"2"). Off until ticked; never in XCable.
+    "news_my1_on": False,
+    "news_my1_channel": 77,
+    "news_my1_link": "",
+    "news_my1_name": "",
+    "news_my2_on": False,
+    "news_my2_channel": 78,
+    "news_my2_link": "",
+    "news_my2_name": "",
     "channel_layout": 0,
     # On Demand: seconds resting on a title before its preview starts (0 = no previews), seconds of preview
     # before it carries on as the real thing (0 = only when OK is pressed), and two volumes as a percent of

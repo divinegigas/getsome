@@ -13,12 +13,12 @@ scheduling and playback engine and adding a proper GUI and polish.
 - **Platform:** Fedora first. Bazzite (immutable) later, via a single-file AppImage. Offline, local files only, no accounts.
   **One exception (owner, 1 Dec):** channel 1 opens VacuumTube (a separate YouTube-on-TV app, `vacuumtube.py`) and
   downloads it when the owner presses OK; with no network it shows a "no network" card. **Second exception (owner,
-  2 Dec): the news channels** (74 Al Jazeera, 75 BBC World Service radio, 76 Global/CBC News; off until ticked in
-  Settings; not in XCable). Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to
+  2 Dec): the news channels** (74 Al Jazeera, 75 BBC World Service radio, 76 Global/CBC News, plus 77–78 the owner's own
+  live channels: any pasted link, named by the owner; off until ticked in Settings; not in XCable). Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to
   TV mode; nothing else goes online (apart from Check for updates).
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
 - **Channel line-up:** 1 VacuumTube (not in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
-  5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels (when on).
+  5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels, 77–78 the owner's own live channels (when on).
 - **Audiobooks:** the audiobook library (Settings → Audiobooks), place kept per book, chapters, speed, sleep timer;
   the cover art on screen (never a visualizer, owner's choice). Built on Music On Demand's screens (`BookDemand(MusicDemand)`).
 - **Music On Demand:** the music library (Settings → Music folders) to browse and play, with original

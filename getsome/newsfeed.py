@@ -114,9 +114,41 @@ FEEDS: tuple[Feed, ...] = (
 
 BY_KEY = {f.key: f for f in FEEDS}
 
+# The owner's own live channels (owner, 2 Dec): no built-in sources, just the link pasted in Settings and a name
+# the owner picks. Settings keys news_<key>_on / _channel / _link / _name, like the news channels.
+CUSTOM: tuple[tuple[str, int], ...] = (("my1", 77), ("my2", 78))
+
+
+def custom_feed(key: str, number: int, s: dict | None = None) -> Feed:
+    if s is None:
+        from . import settings
+
+        s = settings.load()
+    i = [k for k, _n in CUSTOM].index(key) + 1
+    name = " ".join(str(s.get(f"news_{key}_name") or "").split())[:40] or f"Live Channel {i}"
+    link = str((_LINKS.get(key) if key in _LINKS else s.get(f"news_{key}_link")) or "").strip()
+    src = link_source(Feed(key, name, name.upper(), number, False, ""), link) if link else None
+    host = _host_of(src.target)[0].removeprefix("www.") if src else ""
+    return Feed(key, name, name.upper(), number, False, f"Live from {host}" if host else "No link yet")
+
+
+def all_feeds(s: dict | None = None) -> list[Feed]:
+    """The news channels, then the owner's own live channels (names from Settings)."""
+    if s is None:
+        from . import settings
+
+        s = settings.load()
+    return list(FEEDS) + [custom_feed(k, n, s) for k, n in CUSTOM]
+
+
+def feed_of(key: str) -> Feed | None:
+    if key in BY_KEY:
+        return BY_KEY[key]
+    return next((f for f in all_feeds() if f.key == key), None)
+
 
 class NewsError(Exception):
-    """kind: offline | geo | notlive | blocked | tools | failed. The message is plain words for the screen."""
+    """kind: offline | geo | notlive | blocked | tools | failed (| nolink). The message is plain words for the screen."""
 
     def __init__(self, kind: str, message: str):
         super().__init__(message)
@@ -133,7 +165,7 @@ def enabled() -> list[tuple[Feed, int]]:
 
     s = settings.load()
     out = []
-    for f in FEEDS:
+    for f in all_feeds(s):
         n = int(s.get(f.channel_key) or 0)
         if s.get(f.on_key) and n > 0:
             out.append((f, n))
@@ -619,7 +651,8 @@ def link_source(feed: Feed, link: str) -> Source | None:
     page = any(h in host for h in ("youtube.", "youtu.be"))
     direct = not page and (_DIRECT.search(path) or "icecast" in host or "/stream" in path.lower())
     labels = list(dict.fromkeys(x.label for x in feed.sources))
-    label = labels[0] if len(labels) == 1 else feed.short.title()     # "Canada News" when it could be either
+    label = (labels[0] if len(labels) == 1 else           # "Canada News" when it could be either
+             feed.short.title() if labels else feed.name)  # the owner's own channels: their name
     return Source(label, "url" if direct else "youtube", link, mine=True)
 
 
@@ -722,9 +755,12 @@ def _finish(feed: Feed, src: Source, say: _Say, test: bool, mine_failed: bool = 
 
 
 def _run(key: str, say: _Say, test: bool) -> int:
-    feed = BY_KEY.get(key)
+    feed = feed_of(key)
     if feed is None:
         say("error", kind="failed", message=f"No news feed called {key!r}")
+        return 1
+    if not sources(feed):
+        say("error", kind="nolink", message="This channel has no stream link yet")
         return 1
     hit = None if test else _cached(feed)
     if hit:                                             # found ahead of time: straight to the stream
@@ -784,7 +820,7 @@ def prefetch(keys: list[str]) -> None:
     a news channel), so tuning in skips the slow part. Only looks the streams up: no video is downloaded."""
     say = _Say(None)
     for key in keys:
-        feed = BY_KEY.get(key)
+        feed = feed_of(key)
         if feed is None or _cached(feed):
             continue
         for src in _ordered(feed):
@@ -843,7 +879,7 @@ def main(argv: list[str]) -> int:
             with os.fdopen(r) as f:
                 lines = [json.loads(x) for x in f.read().splitlines() if x.strip()]
             last = lines[-1] if lines else {}
-            name = BY_KEY[k].name if k in BY_KEY else k
+            name = f.name if (f := feed_of(k)) else k
             if last.get("state") == "ok":
                 note = f" ({last['note']})" if last.get("note") else ""
                 print(f"OK {k} {name}: {last.get('source', '')} is on the air{note}", flush=True)

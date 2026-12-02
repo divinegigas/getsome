@@ -56,6 +56,7 @@ ERRORS = {
     "failed": ("CAN'T TUNE IN", "", 90),
     "dropping": ("SIGNAL KEEPS DROPPING", "Trying again in a minute.", 60),
     "slow": ("NO SIGNAL", "The stream took too long to start.", 60),
+    "nolink": ("NO LINK YET", "Paste a stream link for this channel in Settings → Main → News channels.", 900),
 }
 
 
@@ -139,6 +140,7 @@ class NewsChannel:
         self._lost = False
         self._losses: list[float] = []
         self._loss_feed = ""
+        self.sound_only = False         # playing, and the stream has no picture (radio card)
 
     # ------------------------------------------------------------------ state
     @property
@@ -147,8 +149,20 @@ class NewsChannel:
 
     def animating(self) -> bool:
         if self.mode == "playing":
-            return self.feed is not None and (self.feed.radio or time.monotonic() - self.playing_since < BUG_FOR + 1)
+            return self.feed is not None and (self.radio or time.monotonic() - self.playing_since < BUG_FOR + 1)
         return self.active
+
+    @property
+    def radio(self) -> bool:
+        """Sound only: the BBC World Service, or one of the owner's own links that turned out to have no picture."""
+        return self.feed is not None and (self.feed.radio or self.sound_only)
+
+    def _has_picture(self) -> bool:
+        try:
+            tracks = self.tv.video.player.track_list or []
+        except Exception:
+            return True
+        return any(t.get("type") == "video" and not t.get("albumart") for t in tracks)
 
     def start(self, feed: newsfeed.Feed, number: int) -> None:
         """Tuned to a news channel (from tv.tune -> _load_now: static and hiss are already on)."""
@@ -254,6 +268,7 @@ class NewsChannel:
         if self.mode == "playing":
             return
         self.mode, self.playing_since = "playing", time.monotonic()
+        self.sound_only = not self.feed.radio and not self._has_picture() if self.feed else False
         self.quiet = False
         self.err_kind = ""
         _log.info("news %s: on the air (%s)", self.feed.key if self.feed else "?", self.label)
@@ -323,7 +338,7 @@ class NewsChannel:
         s.banner_info = {"header": f"{self.number}  {self.feed.short}",
                          "title": f"●  LIVE  ·  {self.label or self.feed.name}",
                          "episode": self.feed.blurb,
-                         "next": "Live from the internet" + ("  ·  radio" if self.feed.radio else "")}
+                         "next": "Live from the internet" + ("  ·  radio" if self.radio else "")}
         s.banner_fade.show(6.0)
 
     # ------------------------------------------------------------------ drawing
@@ -336,7 +351,7 @@ class NewsChannel:
         p.setRenderHint(QPainter.Antialiasing)
         if self.mode == "tuning" and self.tv.tuning:
             self._caption(p, w, h, u, t)
-        elif self.mode == "playing" and self.feed.radio:
+        elif self.mode == "playing" and self.radio:
             self._radio(p, w, h, u, t)
         elif self.mode == "playing":
             if t - self.playing_since < BUG_FOR:
@@ -408,22 +423,25 @@ class NewsChannel:
         x, top = w * 0.43, h * 0.11
         p.setFont(font("text", int(32 * u)))
         p.setPen(QColor(CYAN))
-        p.drawText(QPointF(x + 6 * u, top), f"CHANNEL {self.number}  ·  ON THE RADIO")
+        p.drawText(QPointF(x + 6 * u, top), f"CHANNEL {self.number}  ·  " +
+                   ("ON THE RADIO" if self.feed.radio else "LIVE SOUND"))
         _name(p, self.feed.short, x, top + 30 * u, u, w)
         y = top + 330 * u
         _live_pill(p, QRectF(x + 6 * u, y, 190 * u, 66 * u), t, u, 1.0)
         now = dt.datetime.now().astimezone()
-        try:
-            from zoneinfo import ZoneInfo
+        clock = f"HERE {now.strftime('%-I:%M %p')}"
+        if self.feed.key == "bbc":
+            try:
+                from zoneinfo import ZoneInfo
 
-            london = dt.datetime.now(ZoneInfo("Europe/London"))
-            lz = london.strftime("%Z")
-        except Exception:
-            london, lz = dt.datetime.now(dt.timezone.utc), "GMT"
+                london = dt.datetime.now(ZoneInfo("Europe/London"))
+                lz = london.strftime("%Z")
+            except Exception:
+                london, lz = dt.datetime.now(dt.timezone.utc), "GMT"
+            clock = f"LONDON {london.strftime('%H:%M')} {lz}   ·   {clock}"
         p.setFont(font("text", int(40 * u)))
         p.setPen(QColor(255, 230, 0))
-        p.drawText(QPointF(x + 230 * u, y + 48 * u),
-                   f"LONDON {london.strftime('%H:%M')} {lz}   ·   HERE {now.strftime('%-I:%M %p')}")
+        p.drawText(QPointF(x + 230 * u, y + 48 * u), clock)
         p.setFont(font("text", int(34 * u)))
         p.setPen(QColor(220, 235, 255))
         yy = y + 140 * u

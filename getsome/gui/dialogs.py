@@ -1498,11 +1498,28 @@ class SettingsDialog(QDialog):
         lay.addWidget(h2("News channels (live, from the internet)"))
         mine = {c.number: c for c in model.load()}
         self.news_rows = {}
-        for f in newsfeed.FEEDS:
+        self.news_names = {}
+        own = {k for k, _n in newsfeed.CUSTOM}
+        for f in newsfeed.all_feeds(self.s):
+            if f.key in own and not self.news_names:
+                lay.addWidget(h2("Your own live channels"))
+                lay.addWidget(hint("Two more channels for any live stream you like: paste its link (a YouTube live "
+                                   "video, or a stream address) and give the channel a name. Sound-only streams "
+                                   "get a radio screen."))
             row = QHBoxLayout()
-            on = QCheckBox(f.name)
+            if f.key in own:
+                on = QCheckBox()
+                on.setToolTip("On or off")
+                row.addWidget(on)
+                name = QLineEdit(str(self.s.get(f"news_{f.key}_name") or ""))
+                name.setPlaceholderText(f.name)
+                name.setMaxLength(40)
+                row.addWidget(name, 1)
+                self.news_names[f.key] = name
+            else:
+                on = QCheckBox(f.name)
+                row.addWidget(on, 1)
             on.setChecked(bool(self.s.get(f.on_key)))
-            row.addWidget(on, 1)
             row.addWidget(QLabel("channel"))
             num = QSpinBox()
             num.setRange(1, 999)
@@ -1511,8 +1528,11 @@ class SettingsDialog(QDialog):
             row.addWidget(num)
             lay.addLayout(row)
             link = QLineEdit(str(self.s.get(f"news_{f.key}_link") or ""))
-            link.setPlaceholderText("Your own stream link (optional): paste a YouTube or stream address")
-            link.setToolTip("Tried first, before the built-in sources. Leave empty to use only the built-in ones.")
+            if f.key in own:
+                link.setPlaceholderText("Stream link: paste a YouTube live video or a stream address")
+            else:
+                link.setPlaceholderText("Your own stream link (optional): paste a YouTube or stream address")
+                link.setToolTip("Tried first, before the built-in sources. Leave empty to use only the built-in ones.")
             lay.addWidget(link)
             note = hint("")
             lay.addWidget(note)
@@ -1534,9 +1554,10 @@ class SettingsDialog(QDialog):
             show()
             self.news_rows[f.key] = (on, num, link)
         row = QHBoxLayout()
-        self.news_test = button("Test the news channels")
+        self.news_test = button("Test the live channels")
         self.news_test.clicked.connect(lambda: self._news_run(["--test", *self._news_links(), *(
-            [k for k, (on, _n, _l) in self.news_rows.items() if on.isChecked()] or list(self.news_rows))]))
+            [k for k, (on, _n, _l) in self.news_rows.items() if on.isChecked()]
+            or [k for k, (_o, _n, ln) in self.news_rows.items() if k not in own or ln.text().strip()])]))
         row.addWidget(self.news_test)
         self.news_tools = button("Get the news tuner now")
         self.news_tools.clicked.connect(lambda: self._news_run(["--get-tools"]))
@@ -1808,6 +1829,8 @@ class SettingsDialog(QDialog):
             self.s[f"news_{key}_on"] = on.isChecked()
             self.s[f"news_{key}_channel"] = num.value()
             self.s[f"news_{key}_link"] = link.text().strip()
+        for key, name in getattr(self, "news_names", {}).items():
+            self.s[f"news_{key}_name"] = " ".join(name.text().split())
         self.s["book_speed"] = float(self.book_speed.currentData())
         self.s["launch_into_tv"] = self.launch_tv.isChecked()
         self.s["remember_last_channel"] = self.remember.isChecked()

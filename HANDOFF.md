@@ -719,6 +719,15 @@ each enabled one as live with the source and a glowing graphic.
   number keeps it (Settings says so). `~/.config/getsome/news_sources.json` can replace a feed's sources
   (`{"aje": [{"label": …, "kind": "url"|"bbc"|"youtube", "target": …}]}`): for a moved stream before an update,
   and for testing.
+- **Pasted stream links** (owner's idea, 2 Dec, after Al Jazeera still wouldn't play on their PC while its YouTube
+  live video played in the browser): each news channel has an optional link box in Settings (`news_<key>_link`,
+  ""). `newsfeed.link_source` turns it into a `Source(mine=True)`: a stream address (`.m3u8`, `.mp3`, …) is played
+  as it is, anything else (YouTube, other sites) goes through yt-dlp; `https://` is added if missing. It is always
+  tried first (`_ordered`), a cached address from another source is skipped while a link is set (`_cached`), and the
+  built-in sources stay as backups. Settings' Test passes the boxes as typed (`--link KEY=URL`, `_LINKS`) and says
+  "your link is on the air" or "your link didn't play, so it used the built-in stream". The owner's working Al
+  Jazeera YouTube video is also a built-in backup now. YouTube occasionally restarts a 24/7 stream under a new
+  address: then the owner pastes the new one.
 - **Tools** (`apps/` under the data folder, sha256 from GitHub's asset digest): **yt-dlp** (the ~3 MB zipimport
   build, run with our own Python) downloaded the first time a YouTube source is needed; **deno** only if yt-dlp fails
   and there's no JS runtime (node on PATH is used if present; yt-dlp has needed one for YouTube since 2025.11, with

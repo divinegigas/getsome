@@ -1510,10 +1510,19 @@ class SettingsDialog(QDialog):
             num.setFixedWidth(110)
             row.addWidget(num)
             lay.addLayout(row)
+            link = QLineEdit(str(self.s.get(f"news_{f.key}_link") or ""))
+            link.setPlaceholderText("Your own stream link (optional): paste a YouTube or stream address")
+            link.setToolTip("Tried first, before the built-in sources. Leave empty to use only the built-in ones.")
+            lay.addWidget(link)
             note = hint("")
             lay.addWidget(note)
 
-            def show(_=None, f=f, on=on, num=num, note=note):
+            def show(_=None, f=f, on=on, num=num, note=note, link=link):
+                if link.text().strip() and newsfeed.link_source(f, link.text()) is None:
+                    note.setText("That doesn't look like a web address. Copy it from the browser's address bar "
+                                 "(it starts with https://).")
+                    note.setVisible(True)
+                    return
                 c = mine.get(num.value())
                 note.setText(f"Channel {c.number} is “{c.name}” at the moment, so this one won't show on that "
                              "number. Pick another number." if on.isChecked() and c else "")
@@ -1521,12 +1530,13 @@ class SettingsDialog(QDialog):
 
             on.toggled.connect(show)
             num.valueChanged.connect(show)
+            link.textChanged.connect(show)
             show()
-            self.news_rows[f.key] = (on, num)
+            self.news_rows[f.key] = (on, num, link)
         row = QHBoxLayout()
         self.news_test = button("Test the news channels")
-        self.news_test.clicked.connect(lambda: self._news_run(["--test", *(
-            [k for k, (on, _n) in self.news_rows.items() if on.isChecked()] or list(self.news_rows))]))
+        self.news_test.clicked.connect(lambda: self._news_run(["--test", *self._news_links(), *(
+            [k for k, (on, _n, _l) in self.news_rows.items() if on.isChecked()] or list(self.news_rows))]))
         row.addWidget(self.news_test)
         self.news_tools = button("Get the news tuner now")
         self.news_tools.clicked.connect(lambda: self._news_run(["--get-tools"]))
@@ -1542,7 +1552,12 @@ class SettingsDialog(QDialog):
             "only while you're on one: a separate helper does the online part, so everything else still works with "
             "no network. Each one is off until you tick it. The guide lists them as LIVE. Al Jazeera plays its own "
             "stream; Global News and CBC News play their YouTube live streams, using the free yt-dlp tool (downloaded "
-            "once, kept up to date by itself)."))
+            "once, kept up to date by itself). If a channel won't play, paste a link that works in your browser (a "
+            "YouTube live video, or a stream address) into its box: it's tried first. Test checks the links as typed."))
+
+    def _news_links(self) -> list[str]:
+        """The stream links as typed (not saved yet), for the Test button."""
+        return [a for k, (_o, _n, ln) in self.news_rows.items() for a in ("--link", f"{k}={ln.text().strip()}")]
 
     def _news_run(self, args: list[str]) -> None:
         from .workers import NewsWorker
@@ -1789,9 +1804,10 @@ class SettingsDialog(QDialog):
         self.s["book_channel"] = self.book_ch.value()
         if hasattr(self, "vt_ch"):
             self.s["vacuumtube_channel"] = self.vt_ch.value()
-        for key, (on, num) in getattr(self, "news_rows", {}).items():
+        for key, (on, num, link) in getattr(self, "news_rows", {}).items():
             self.s[f"news_{key}_on"] = on.isChecked()
             self.s[f"news_{key}_channel"] = num.value()
+            self.s[f"news_{key}_link"] = link.text().strip()
         self.s["book_speed"] = float(self.book_speed.currentData())
         self.s["launch_into_tv"] = self.launch_tv.isChecked()
         self.s["remember_last_channel"] = self.remember.isChecked()

@@ -63,6 +63,7 @@ class Source:
     kind: str           # "url" (a stream address) | "bbc" (BBC media selector id) | "youtube" (a live page)
     target: str
     referer: str = ""   # some broadcasters' streams only answer players that say which page they're on
+    mine: bool = False  # the owner's own link, pasted in Settings (always tried first)
 
     @property
     def key(self) -> str:
@@ -92,7 +93,9 @@ FEEDS: tuple[Feed, ...] = (
     Feed("aje", "Al Jazeera English", "AL JAZEERA", 74, False, "24-hour international news, live from Doha",
          (Source("Al Jazeera English", "url", "https://live-hls-web-aje.getaj.net/AJE/index.m3u8",
                  "https://www.aljazeera.com/live"),
-          Source("Al Jazeera English", "youtube", "https://www.youtube.com/@aljazeeraenglish/live"))),
+          Source("Al Jazeera English", "youtube", "https://www.youtube.com/@aljazeeraenglish/live"),
+          # its 24/7 YouTube stream by address (owner, 2 Dec: plays in the browser when the others don't)
+          Source("Al Jazeera English", "youtube", "https://www.youtube.com/watch?v=gCNeDWCI0vo"))),
     # BBC News TV isn't free outside the UK and US; the World Service on the radio is, everywhere (owner's choice)
     Feed("bbc", "BBC World Service (radio)", "BBC WORLD SERVICE", 75, True,
          "International news and current affairs on the radio, live from London",
@@ -588,28 +591,63 @@ def relay(urls: list[str], say: _Say, label: str, out_fd: int = 1, seconds: floa
     return "lost" if streaming else "early"
 
 
+# Links typed in Settings but not saved yet (the Test button passes them with --link KEY=URL)
+_LINKS: dict[str, str] = {}
+
+_DIRECT = re.compile(r"\.(m3u8|mpd|ts|mp3|aac|m4a|ogg|opus|flv)$", re.I)
+
+
+def user_link(feed: Feed) -> str:
+    """The owner's own stream link for this feed (Settings → News channels), or ""."""
+    if feed.key in _LINKS:
+        return _LINKS[feed.key].strip()
+    from . import settings
+
+    return str(settings.load().get(f"news_{feed.key}_link") or "").strip()
+
+
+def link_source(feed: Feed, link: str) -> Source | None:
+    """A pasted link as a source: a stream address (…m3u8, …mp3, an Icecast stream) is played as it is; anything
+    else (a YouTube video or channel page, or another site's page) goes through yt-dlp."""
+    link = link.strip()
+    if link and "://" not in link and "." in link.split("/")[0]:
+        link = "https://" + link                       # "youtube.com/watch?v=…" copied without the start
+    if not link.lower().startswith(("http://", "https://")) or " " in link:
+        return None
+    path = urllib.parse.urlsplit(link).path
+    host = _host_of(link)[0].lower()
+    page = any(h in host for h in ("youtube.", "youtu.be"))
+    direct = not page and (_DIRECT.search(path) or "icecast" in host or "/stream" in path.lower())
+    labels = list(dict.fromkeys(x.label for x in feed.sources))
+    label = labels[0] if len(labels) == 1 else feed.short.title()     # "Canada News" when it could be either
+    return Source(label, "url" if direct else "youtube", link, mine=True)
+
+
 def sources(feed: Feed) -> list[Source]:
-    """The feed's sources, or the ones in ~/.config/getsome/news_sources.json if that file names this feed:
+    """The owner's pasted link (if any) first, then the feed's sources, or the ones in
+    ~/.config/getsome/news_sources.json if that file names this feed:
     {"aje": [{"label": "Al Jazeera English", "kind": "url", "target": "https://…"}]}. For when a broadcaster
     moves its stream before an update catches up, and for testing."""
+    mine = link_source(feed, user_link(feed))
+    first = [mine] if mine else []
     try:
         data = json.loads((paths.config_dir() / "news_sources.json").read_text())
-        mine = [Source(str(x.get("label") or feed.short), str(x["kind"]), str(x["target"]))
-                for x in data.get(feed.key, [])]
-        if mine:
-            return mine
+        extra = [Source(str(x.get("label") or feed.short), str(x["kind"]), str(x["target"]))
+                 for x in data.get(feed.key, [])]
+        if extra:
+            return first + extra
     except FileNotFoundError:
         pass
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         _log.warning("news_sources.json ignored: %s", e)
-    return list(feed.sources)
+    return first + [x for x in feed.sources if not mine or x.target != mine.target]
 
 
 def _ordered(feed: Feed) -> list[Source]:
-    """The source that worked last time first."""
+    """The owner's own link first (always), then the source that worked last time."""
     good = _state().get("good", {}).get(feed.key)
     srcs = sources(feed)
-    srcs.sort(key=lambda s: 0 if f"{s.kind}:{s.target}" == good else 1)
+    srcs.sort(key=lambda s: 0 if s.mine else 1 if s.key == good else 2)
     return srcs
 
 
@@ -644,8 +682,11 @@ def _cached(feed: Feed) -> tuple[Source, list[str]] | None:
     e = _cache().get(feed.key)
     if not e:
         return None
-    src = next((x for x in sources(feed) if x.key == e.get("source")), None)
+    srcs = sources(feed)
+    src = next((x for x in srcs if x.key == e.get("source")), None)
     now = time.time()
+    if any(x.mine for x in srcs) and src is not None and not src.mine:
+        return None                                     # a link was pasted since: that one goes first
     if src is None or now - float(e.get("at") or 0) > CACHE_FOR or _expires(e.get("urls") or []) - now < 600:
         return None
     return src, list(e["urls"])
@@ -670,10 +711,11 @@ def _play(feed: Feed, src: Source, urls: list[str], say: _Say, test: bool) -> st
         os.close(null)
 
 
-def _finish(feed: Feed, src: Source, say: _Say, test: bool) -> int:
+def _finish(feed: Feed, src: Source, say: _Say, test: bool, mine_failed: bool = False) -> int:
     _remember(feed, src)
     if test:
-        say("ok", source=src.label)
+        say("ok", source="your link" if src.mine else src.label,
+            note="your link didn't play, so it used the built-in stream" if mine_failed else "")
         return 0
     say("lost", source=src.label)
     return 3
@@ -693,6 +735,7 @@ def _run(key: str, say: _Say, test: bool) -> int:
         _store(feed, None, None)                        # it had gone stale: look it up again below
     errors: list[NewsError] = []
     reach: list[str] = []
+    mine_failed = False
     for src in _ordered(feed):
         try:
             r = _reachable(src.target if src.kind != "bbc" else "https://open.live.bbc.co.uk/")
@@ -706,18 +749,21 @@ def _run(key: str, say: _Say, test: bool) -> int:
         except NewsError as e:
             _log.warning("%s (%s %s): %s", feed.key, src.kind, src.target, e)
             errors.append(e)
+            mine_failed = mine_failed or src.mine
             continue                                    # one source failing never stops the next one
         if res == "early":
             _store(feed, None, None)
             errors.append(NewsError("failed", f"{src.label} sent nothing"))
+            mine_failed = mine_failed or src.mine
             continue
-        return _finish(feed, src, say, test)
+        return _finish(feed, src, say, test, mine_failed)
     if reach and all(r == "noname" for r in reach) and not _reachable_any():
         say("error", kind="offline", message="No internet connection")
         return 2
     best = next((e for e in errors if e.kind in ("geo", "blocked", "tools", "notlive")), None)
     if best is None:
-        names = " or ".join(dict.fromkeys(s.label for s in sources(feed)))
+        names = " or ".join(["your link"] * mine_failed + list(dict.fromkeys(s.label for s in sources(feed)
+                                                                          if not s.mine)))
         best = NewsError("failed", f"Couldn't get {names} to play. The internet itself is working.")
     say("error", kind=best.kind, message=str(best))
     return 1
@@ -764,7 +810,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--test", action="store_true", help="check each feed for a few seconds and say which work")
     ap.add_argument("--get-tools", action="store_true", help="download yt-dlp (and deno if needed) now")
     ap.add_argument("--prefetch", action="store_true", help="find the feeds' stream addresses ahead of time")
+    ap.add_argument("--link", action="append", default=[], metavar="KEY=URL",
+                    help="use this stream link for a feed instead of the saved one (Settings' Test button)")
     a = ap.parse_args(argv)
+    for x in a.link:
+        k, _, url = x.partition("=")
+        _LINKS[k] = url
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     if a.status_fd is not None or a.prefetch:          # TV mode: stderr is logs/newsfeed.log
         logging.basicConfig(level=logging.INFO, format=fmt, stream=sys.stderr, force=True)
@@ -794,7 +845,8 @@ def main(argv: list[str]) -> int:
             last = lines[-1] if lines else {}
             name = BY_KEY[k].name if k in BY_KEY else k
             if last.get("state") == "ok":
-                print(f"OK {k} {name}: {last.get('source', '')} is on the air", flush=True)
+                note = f" ({last['note']})" if last.get("note") else ""
+                print(f"OK {k} {name}: {last.get('source', '')} is on the air{note}", flush=True)
             else:
                 print(f"FAILED {k} {name}: {last.get('message', 'no answer')}", flush=True)
                 rc = 1

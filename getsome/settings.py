@@ -74,6 +74,11 @@ DEFAULTS: dict[str, Any] = {
     "news_bbc_channel": 75,
     "news_ca_on": False,
     "news_ca_channel": 76,
+    # Optional stream links pasted in Settings, tried before the built-in sources (a YouTube video or live page,
+    # or a stream address)
+    "news_aje_link": "",
+    "news_bbc_link": "",
+    "news_ca_link": "",
     "channel_layout": 0,
     # On Demand: seconds resting on a title before its preview starts (0 = no previews), seconds of preview
     # before it carries on as the real thing (0 = only when OK is pressed), and two volumes as a percent of

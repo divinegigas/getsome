@@ -59,6 +59,67 @@ ERRORS = {
 }
 
 
+NEWS_TYPE = "getsome_news"
+PREFETCH_FIRST = 20       # seconds after TV mode opens: the first look-up
+PREFETCH_EVERY = 30 * 60  # then every 30 minutes (owner, 2 Dec)
+NEAR_AGAIN = 10 * 60      # landing next to a news channel looks it up again after this long
+
+
+class Prefetcher:
+    """Finds the news channels' live streams ahead of time, so tuning in skips the slow part (owner, 2 Dec: "every
+    30 min or when next to it"). The look-up runs in the helper (`newsfeed --prefetch`, a separate process), never in
+    TV mode, and only fetches stream addresses (a few hundred KB), no video. Nothing runs if no news channel is on."""
+
+    def __init__(self, tv):
+        self.tv = tv
+        self.proc = None
+        self.last: dict[str, float] = {}
+        self.next_all = time.monotonic() + PREFETCH_FIRST
+
+    def _keys(self) -> list[str]:
+        return [f.key for f in getattr(self.tv, "news_feeds", {}).values()]
+
+    def tick(self) -> None:
+        keys = self._keys()
+        if keys and time.monotonic() >= self.next_all:
+            if self._run(keys):
+                self.next_all = time.monotonic() + PREFETCH_EVERY
+
+    def near(self, index: int) -> None:
+        """Tuned to channel `index`: look up any news channel right next to it."""
+        chans = self.tv.channels
+        if len(chans) < 2:
+            return
+        feeds = getattr(self.tv, "news_feeds", {})
+        now = time.monotonic()
+        keys = []
+        for i in (index - 1, index + 1):
+            c = chans[i % len(chans)]
+            f = feeds.get(c.number) if c.network_type == NEWS_TYPE else None
+            if f and now - self.last.get(f.key, -1e9) > NEAR_AGAIN:
+                keys.append(f.key)
+        if keys:
+            self._run(keys)
+
+    def _run(self, keys: list[str]) -> bool:
+        if self.proc is not None and self.proc.poll() is None:
+            return False                                # one look-up at a time
+        try:
+            self.proc = newsfeed.start_prefetch(keys)
+        except OSError as e:
+            _log.warning("news look-up wouldn't start: %s", e)
+            return False
+        now = time.monotonic()
+        for k in keys:
+            self.last[k] = now
+        _log.info("looking up news streams ahead of time: %s", ", ".join(keys))
+        return True
+
+    def stop(self) -> None:
+        newsfeed.stop(self.proc)
+        self.proc = None
+
+
 class NewsChannel:
     def __init__(self, tv):
         self.tv = tv

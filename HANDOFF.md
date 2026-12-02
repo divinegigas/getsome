@@ -737,6 +737,22 @@ each enabled one as live with the source and a glowing graphic.
   the Settings section. **Not tested: the real Al Jazeera/BBC/Global/CBC streams, yt-dlp/deno on YouTube, geo
   limits.** Sound-only streams need a working audio output: with none (the sandbox) mpv ends at once and the channel
   re-tunes until "signal keeps dropping".
+- **Owner's first test (2 Dec evening):** BBC radio and Canada worked but were slow; Al Jazeera showed static ~2 min,
+  the tower card ~2 min, then NO NETWORK. Causes and fixes (same day): a source whose server name didn't look up was
+  taken as "offline" and stopped the search before the YouTube backup (now: one source failing never stops the next;
+  "offline" only when every source's name fails *and* no other feed's server answers); yt-dlp could run 3× 90 s and
+  its passing warnings (e.g. IPv6 "Network is unreachable") were read as the error (now 45 s, only ERROR lines
+  count); first data 15 s (was 30). Al Jazeera's own stream now gets a browser user agent, Referer and Origin
+  (aljazeera.com/live), in case its CDN wants them. Not yet known which of these was the real cause: the owner's
+  next test (or `logs/newsfeed.log`) will say.
+- **Found ahead of time (owner, 2 Dec: "every 30 min or when next to it"):** `tv/newschannel.Prefetcher` starts
+  `newsfeed --prefetch KEYS` (helper process, stream addresses only, no video): 20 s after TV mode opens, every
+  30 min, and when you tune to a channel right next to a news channel (again after 10 min). Results are kept in
+  `apps/newsfeed.json` ("found") for 45 min (and never past YouTube's own `expire` minus 10 min); tuning in tries
+  that address first (falls back to a fresh look-up if it sends nothing). Tested locally: next to 76, its look-up
+  finished in ~2.6 s; tuning to it then took ~0.5 s. ffmpeg now starts 2 segments behind live (was 3).
+- This means the helper also goes online while TV mode is open (with a news channel ticked), not only while
+  you're on one; the owner agreed (2 Dec).
 - **Risks:** YouTube changes break yt-dlp until it updates (it self-updates after a failure); a broadcaster can move
   its stream (fix in `FEEDS`, or `news_sources.json` meanwhile); CBC/Global may be Canada-only; YouTube may ask
   "confirm you're not a bot" (shown as CAN'T TUNE IN, retried later). YouTube's terms discourage third-party players

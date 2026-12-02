@@ -50,7 +50,11 @@ DENO_REPO = "denoland/deno"
 DENO_ASSET = "deno-x86_64-unknown-linux-gnu.zip"
 UPDATE_EVERY = 20 * 3600                 # seconds between yt-dlp self-updates (only tried after a failure)
 STALL_SECONDS = 25                       # ffmpeg with no new data for this long: the feed is lost
-FIRST_DATA_SECONDS = 30                  # a source that sends nothing for this long is skipped
+FIRST_DATA_SECONDS = 15                  # a source that sends nothing for this long is skipped
+YTDLP_TIMEOUT = 45                       # seconds for yt-dlp to find a YouTube live stream
+CACHE_FOR = 45 * 60                      # a stream address found ahead of time is used for this long (TV mode looks
+                                         # them up every 30 min, and when you land next to a news channel)
+BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,11 @@ class Source:
     label: str          # what the screen says is on ("Global News")
     kind: str           # "url" (a stream address) | "bbc" (BBC media selector id) | "youtube" (a live page)
     target: str
+    referer: str = ""   # some broadcasters' streams only answer players that say which page they're on
+
+    @property
+    def key(self) -> str:
+        return f"{self.kind}:{self.target}"
 
 
 @dataclass(frozen=True)
@@ -81,7 +90,8 @@ class Feed:
 
 FEEDS: tuple[Feed, ...] = (
     Feed("aje", "Al Jazeera English", "AL JAZEERA", 74, False, "24-hour international news, live from Doha",
-         (Source("Al Jazeera English", "url", "https://live-hls-web-aje.getaj.net/AJE/index.m3u8"),
+         (Source("Al Jazeera English", "url", "https://live-hls-web-aje.getaj.net/AJE/index.m3u8",
+                 "https://www.aljazeera.com/live"),
           Source("Al Jazeera English", "youtube", "https://www.youtube.com/@aljazeeraenglish/live"))),
     # BBC News TV isn't free outside the UK and US; the World Service on the radio is, everywhere (owner's choice)
     Feed("bbc", "BBC World Service (radio)", "BBC WORLD SERVICE", 75, True,
@@ -194,6 +204,17 @@ def start_helper(feed: Feed, video_fd: int, status_fd: int) -> subprocess.Popen:
         log.close()
 
 
+def start_prefetch(keys: list[str]) -> subprocess.Popen:
+    """TV mode: look the feeds' stream addresses up ahead of time, in the helper (a separate process), quietly."""
+    log_path().parent.mkdir(parents=True, exist_ok=True)
+    log = open(log_path(), "ab")
+    try:
+        return subprocess.Popen(helper_cmd("--prefetch", *keys), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=log, start_new_session=True, cwd=str(paths.APP_DIR.parent))
+    finally:
+        log.close()
+
+
 def stop(proc: subprocess.Popen | None) -> None:
     if proc is None or proc.poll() is not None:
         return
@@ -233,22 +254,23 @@ def _host_of(url: str) -> tuple[str, int]:
     return u.hostname or "", u.port or (443 if u.scheme == "https" else 80)
 
 
-def _reachable(url: str, timeout: float = 6) -> bool:
-    """Raises offline when the name can't even be looked up (no network at all)."""
+def _reachable(url: str, timeout: float = 5) -> str:
+    """"ok", "noname" (the server's name doesn't look up: that server is gone, or there's no network at all) or
+    "noconnect". Only when every source says "noname" is the computer taken to be offline."""
     host, port = _host_of(url)
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as e:
-        raise NewsError("offline", "No internet connection") from e
-    for fam, typ, proto, _c, addr in infos[:3]:
+    except socket.gaierror:
+        return "noname"
+    for fam, typ, proto, _c, addr in infos[:2]:
         try:
             with socket.socket(fam, typ, proto) as s:
                 s.settimeout(timeout)
                 s.connect(addr)
-                return True
+                return "ok"
         except OSError:
             continue
-    return False
+    return "noconnect"
 
 
 def _http_json(url: str, timeout: float = 20):
@@ -434,11 +456,12 @@ def _resolve_youtube(page: str, say: _Say, label: str) -> list[str]:
                "-f", "b[height<=1080][protocol^=m3u8]/b[height<=1080]/bv*[height<=1080]+ba/b",
                "--remote-components", "ejs:github", *_js_args(), page]
         _log.info("$ %s", " ".join(cmd))
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=YTDLP_TIMEOUT, stdin=subprocess.DEVNULL)
 
     def classify(r: subprocess.CompletedProcess) -> NewsError:
-        err = (r.stderr or "").strip()
-        _log.warning("yt-dlp for %s:\n%s", page, err[-1500:])
+        full = (r.stderr or "").strip()
+        _log.warning("yt-dlp for %s:\n%s", page, full[-1500:])
+        err = "\n".join(ln for ln in full.splitlines() if "ERROR" in ln) or full   # not its passing warnings
         for rx, kind, msg in _YT_ERRORS:
             if rx.search(err):
                 return NewsError(kind, msg if kind == "offline" else f"{label} {msg}")
@@ -491,16 +514,20 @@ def _ffmpeg() -> str:
     return exe
 
 
-def relay(urls: list[str], say: _Say, label: str, out_fd: int = 1, seconds: float | None = None) -> str:
+def relay(urls: list[str], say: _Say, label: str, out_fd: int = 1, seconds: float | None = None,
+          referer: str = "") -> str:
     """Copy the stream into out_fd as MPEG-TS (no re-encoding). Returns "early" if nothing ever came (try the next
     source), "lost" if it was streaming and stopped, "done" when `seconds` ran out (a test)."""
     cmd = [_ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "warning", "-progress", "pipe:2", "-nostats"]
     for u in urls:
         if u.startswith("http"):
             cmd += ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4",
-                    "-rw_timeout", str(STALL_SECONDS * 1_000_000)]
+                    "-rw_timeout", str(STALL_SECONDS * 1_000_000), "-user_agent", BROWSER_UA]
+            if referer:
+                origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlparse(referer))
+                cmd += ["-referer", referer, "-headers", f"Origin: {origin}\r\n"]
         if ".m3u8" in u or "manifest" in u:
-            cmd += ["-live_start_index", "-3"]
+            cmd += ["-live_start_index", "-2"]          # a little behind live: starts sooner, still smooth
         cmd += ["-i", u]
     if len(urls) > 1:
         cmd += ["-map", "0:v:0", "-map", "1:a:0"]
@@ -602,57 +629,129 @@ def run(key: str, status_fd: int | None = None, test: bool = False) -> int:
         say.close()                                     # TV mode sees the end of the status pipe
 
 
+def _cache() -> dict:
+    return dict(_state().get("found", {}))
+
+
+def _expires(urls: list[str]) -> float:
+    """YouTube's stream addresses say when they stop working (expire/<unix time>)."""
+    found = [int(m.group(1)) for u in urls for m in [re.search(r"expire[/=](\d{9,})", u)] if m]
+    return min(found) if found else float("inf")
+
+
+def _cached(feed: Feed) -> tuple[Source, list[str]] | None:
+    """A stream address found ahead of time (prefetch), if it's still fresh."""
+    e = _cache().get(feed.key)
+    if not e:
+        return None
+    src = next((x for x in sources(feed) if x.key == e.get("source")), None)
+    now = time.time()
+    if src is None or now - float(e.get("at") or 0) > CACHE_FOR or _expires(e.get("urls") or []) - now < 600:
+        return None
+    return src, list(e["urls"])
+
+
+def _store(feed: Feed, src: Source | None, urls: list[str] | None) -> None:
+    found = _cache()
+    if src is None:
+        found.pop(feed.key, None)
+    else:
+        found[feed.key] = {"source": src.key, "urls": urls, "at": time.time()}
+    _save_state(found=found)
+
+
+def _play(feed: Feed, src: Source, urls: list[str], say: _Say, test: bool) -> str:
+    if not test:
+        return relay(urls, say, src.label, referer=src.referer)
+    null = os.open(os.devnull, os.O_WRONLY)
+    try:
+        return relay(urls, say, src.label, out_fd=null, seconds=6, referer=src.referer)
+    finally:
+        os.close(null)
+
+
+def _finish(feed: Feed, src: Source, say: _Say, test: bool) -> int:
+    _remember(feed, src)
+    if test:
+        say("ok", source=src.label)
+        return 0
+    say("lost", source=src.label)
+    return 3
+
+
 def _run(key: str, say: _Say, test: bool) -> int:
     feed = BY_KEY.get(key)
     if feed is None:
         say("error", kind="failed", message=f"No news feed called {key!r}")
         return 1
+    hit = None if test else _cached(feed)
+    if hit:                                             # found ahead of time: straight to the stream
+        src, urls = hit
+        _log.info("%s: using the stream found ahead of time (%s)", feed.key, src.label)
+        if _play(feed, src, urls, say, test) != "early":
+            return _finish(feed, src, say, test)
+        _store(feed, None, None)                        # it had gone stale: look it up again below
     errors: list[NewsError] = []
-    reached_any = False
+    reach: list[str] = []
     for src in _ordered(feed):
         try:
-            if src.kind != "bbc":
-                reached = _reachable(src.target)
-            else:
-                reached = _reachable("https://open.live.bbc.co.uk/")
-            reached_any |= reached
-            if not reached:
-                raise NewsError("failed", f"Couldn't reach {_host_of(src.target)[0] or 'the BBC'}")
+            r = _reachable(src.target if src.kind != "bbc" else "https://open.live.bbc.co.uk/")
+            reach.append(r)
+            if r != "ok":
+                raise NewsError("failed", f"Couldn't reach {src.label}")
             urls = resolve(src, say)
-            if test:
-                null = os.open(os.devnull, os.O_WRONLY)
-                try:
-                    res = relay(urls, say, src.label, out_fd=null, seconds=6)
-                finally:
-                    os.close(null)
-            else:
-                res = relay(urls, say, src.label)
+            if src.kind != "url":
+                _store(feed, src, urls)
+            res = _play(feed, src, urls, say, test)
         except NewsError as e:
             _log.warning("%s (%s %s): %s", feed.key, src.kind, src.target, e)
             errors.append(e)
-            if e.kind == "offline":
-                break
-            continue
+            continue                                    # one source failing never stops the next one
         if res == "early":
+            _store(feed, None, None)
             errors.append(NewsError("failed", f"{src.label} sent nothing"))
             continue
-        _remember(feed, src)
-        if test:
-            say("ok", source=src.label)
-            return 0
-        say("lost", source=src.label)
-        return 3
-    if any(e.kind == "offline" for e in errors):       # names didn't even look up: no network at all
+        return _finish(feed, src, say, test)
+    if reach and all(r == "noname" for r in reach) and not _reachable_any():
         say("error", kind="offline", message="No internet connection")
         return 2
-    if not reached_any:
+    best = next((e for e in errors if e.kind in ("geo", "blocked", "tools", "notlive")), None)
+    if best is None:
         names = " or ".join(dict.fromkeys(s.label for s in sources(feed)))
-        say("error", kind="failed", message=f"Couldn't reach {names}. The internet itself is working.")
-        return 1
-    best = next((e for e in errors if e.kind in ("geo", "blocked", "tools", "notlive")),
-                errors[-1] if errors else NewsError("failed", "No source worked"))
+        best = NewsError("failed", f"Couldn't get {names} to play. The internet itself is working.")
     say("error", kind=best.kind, message=str(best))
     return 1
+
+
+def _reachable_any() -> bool:
+    """Is there a network at all? (Every news source's server name failing to look up.) Asks the other feeds'
+    servers, so no new address is contacted."""
+    for f in FEEDS:
+        for src in sources(f):
+            if src.kind != "bbc" and _reachable(src.target, timeout=3) == "ok":
+                return True
+    return False
+
+
+def prefetch(keys: list[str]) -> None:
+    """Find the feeds' live stream addresses ahead of time (TV mode runs this every 30 min, and when you land next to
+    a news channel), so tuning in skips the slow part. Only looks the streams up: no video is downloaded."""
+    say = _Say(None)
+    for key in keys:
+        feed = BY_KEY.get(key)
+        if feed is None or _cached(feed):
+            continue
+        for src in _ordered(feed):
+            if src.kind == "url":
+                break                                   # nothing to look up: it plays the address as it is
+            try:
+                if _reachable(src.target if src.kind != "bbc" else "https://open.live.bbc.co.uk/") != "ok":
+                    continue
+                _store(feed, src, resolve(src, say))
+                _log.info("%s: found ahead of time (%s)", feed.key, src.label)
+                break
+            except NewsError as e:
+                _log.info("%s: couldn't find %s ahead of time: %s", feed.key, src.label, e)
 
 
 def main(argv: list[str]) -> int:
@@ -664,15 +763,19 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--status-fd", type=int)
     ap.add_argument("--test", action="store_true", help="check each feed for a few seconds and say which work")
     ap.add_argument("--get-tools", action="store_true", help="download yt-dlp (and deno if needed) now")
+    ap.add_argument("--prefetch", action="store_true", help="find the feeds' stream addresses ahead of time")
     a = ap.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
-    if a.status_fd is not None:                         # TV mode: stderr is logs/newsfeed.log
+    if a.status_fd is not None or a.prefetch:          # TV mode: stderr is logs/newsfeed.log
         logging.basicConfig(level=logging.INFO, format=fmt, stream=sys.stderr, force=True)
     else:                                               # Settings reads stdout: keep it to the result lines
         log_path().parent.mkdir(parents=True, exist_ok=True)
         logging.basicConfig(level=logging.INFO, format=fmt, filename=str(log_path()), force=True)
     if a.status_fd is not None:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # TV mode went away: stop at once
+    if a.prefetch:
+        prefetch(a.keys or [f.key for f in FEEDS])
+        return 0
     if a.get_tools:
         try:
             ensure_tools(lambda s: print(s, flush=True), deno=False)

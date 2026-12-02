@@ -39,7 +39,7 @@ from .bookdemand import BookDemand
 from .musicdemand import MusicDemand
 from .ondemand import OnDemand
 from .vacuumchannel import VacuumChannel
-from .newschannel import NewsChannel
+from .newschannel import NewsChannel, Prefetcher
 from .overlays import OverlayRenderer, OverlayState, load_fonts
 
 _log = logging.getLogger("getsome.tv")
@@ -122,6 +122,9 @@ class TVWindow(QMainWindow):
         self.news = NewsChannel(self)     # 74-76: live news (the online part runs in a separate process)
         self.renderer.news = self.news
         self.news_status.connect(self.news.status)
+        self.news_pre = Prefetcher(self)  # finds the news streams ahead of time (helper process, no video)
+        self.news_pre_timer = QTimer(self, interval=10_000, timeout=self.news_pre.tick)
+        self.news_pre_timer.start()
         self.renderer.guide.live = lambda: self.news_feeds   # number -> newsfeed.Feed, for the guide's LIVE rows
         self.awake = KeepAwake()
         self.last_input = time.monotonic()
@@ -262,6 +265,7 @@ class TVWindow(QMainWindow):
         if index != self.index:
             self.prev_index = self.index
         self.index = index
+        self.news_pre.near(index)
         self.token += 1
         self.tuning = True
         self.tune_started = time.monotonic()
@@ -1677,6 +1681,8 @@ class TVWindow(QMainWindow):
         self._closing = True
         self.vtube.leave()
         self.news.leave()
+        self.news_pre_timer.stop()
+        self.news_pre.stop()
         self.vod.shutdown()
         self.mod.shutdown()
         self.abk.shutdown()

@@ -115,8 +115,10 @@ FEEDS: tuple[Feed, ...] = (
 BY_KEY = {f.key: f for f in FEEDS}
 
 # The owner's own live channels (owner, 2 Dec): no built-in sources, just the link pasted in Settings and a name
-# the owner picks. Settings keys news_<key>_on / _channel / _link / _name, like the news channels.
-CUSTOM: tuple[tuple[str, int], ...] = (("my1", 77), ("my2", 78))
+# the owner picks. Settings keys news_<key>_on / _channel / _link / _name, like the news channels. Seven of them, so
+# that with the news channels the whole of 70–79 is live channels (owner: "make it an even 10").
+CUSTOM: tuple[tuple[str, int], ...] = (("my1", 77), ("my2", 78), ("my3", 79), ("my4", 70), ("my5", 71),
+                                       ("my6", 72), ("my7", 73))
 
 
 def custom_feed(key: str, number: int, s: dict | None = None) -> Feed:
@@ -124,8 +126,8 @@ def custom_feed(key: str, number: int, s: dict | None = None) -> Feed:
         from . import settings
 
         s = settings.load()
-    i = [k for k, _n in CUSTOM].index(key) + 1
-    name = " ".join(str(s.get(f"news_{key}_name") or "").split())[:40] or f"Live Channel {i}"
+    number = int(s.get(f"news_{key}_channel") or number)
+    name = " ".join(str(s.get(f"news_{key}_name") or "").split())[:40] or f"Live {number}"
     link = str((_LINKS.get(key) if key in _LINKS else s.get(f"news_{key}_link")) or "").strip()
     src = link_source(Feed(key, name, name.upper(), number, False, ""), link) if link else None
     host = _host_of(src.target)[0].removeprefix("www.") if src else ""

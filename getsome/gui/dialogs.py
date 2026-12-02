@@ -1500,19 +1500,29 @@ class SettingsDialog(QDialog):
         self.news_rows = {}
         self.news_names = {}
         own = {k for k, _n in newsfeed.CUSTOM}
+        checks: list = []
+        own_boxes: list[QWidget] = []
+
+        def recheck(_=None) -> None:
+            for c in checks:
+                c()
+
         for f in newsfeed.all_feeds(self.s):
             if f.key in own and not self.news_names:
                 lay.addWidget(h2("Your own live channels"))
-                lay.addWidget(hint("Two more channels for any live stream you like: paste its link (a YouTube live "
-                                   "video, or a stream address) and give the channel a name. Sound-only streams "
-                                   "get a radio screen."))
+                lay.addWidget(hint(f"Up to {len(own)} channels for any live stream you like: paste its link (a "
+                                   "YouTube live video, or a stream address) and give the channel a name. "
+                                   "Sound-only streams get a radio screen."))
+            box = QWidget()
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
             row = QHBoxLayout()
             if f.key in own:
                 on = QCheckBox()
                 on.setToolTip("On or off")
                 row.addWidget(on)
                 name = QLineEdit(str(self.s.get(f"news_{f.key}_name") or ""))
-                name.setPlaceholderText(f.name)
+                name.setPlaceholderText(f"Name (or “{f.name}”)")
                 name.setMaxLength(40)
                 row.addWidget(name, 1)
                 self.news_names[f.key] = name
@@ -1526,33 +1536,60 @@ class SettingsDialog(QDialog):
             num.setValue(int(self.s.get(f.channel_key) or f.number))
             num.setFixedWidth(110)
             row.addWidget(num)
-            lay.addLayout(row)
+            bl.addLayout(row)
             link = QLineEdit(str(self.s.get(f"news_{f.key}_link") or ""))
             if f.key in own:
                 link.setPlaceholderText("Stream link: paste a YouTube live video or a stream address")
             else:
                 link.setPlaceholderText("Your own stream link (optional): paste a YouTube or stream address")
                 link.setToolTip("Tried first, before the built-in sources. Leave empty to use only the built-in ones.")
-            lay.addWidget(link)
+            bl.addWidget(link)
             note = hint("")
-            lay.addWidget(note)
+            bl.addWidget(note)
+            lay.addWidget(box)
+            if f.key in own:
+                used = bool(on.isChecked() or link.text().strip() or self.s.get(f"news_{f.key}_name"))
+                box.setVisible(used or not own_boxes)      # the first one always shows
+                own_boxes.append(box)
 
-            def show(_=None, f=f, on=on, num=num, note=note, link=link):
+            def show(f=f, on=on, num=num, note=note, link=link):
                 if link.text().strip() and newsfeed.link_source(f, link.text()) is None:
                     note.setText("That doesn't look like a web address. Copy it from the browser's address bar "
                                  "(it starts with https://).")
                     note.setVisible(True)
                     return
                 c = mine.get(num.value())
-                note.setText(f"Channel {c.number} is “{c.name}” at the moment, so this one won't show on that "
-                             "number. Pick another number." if on.isChecked() and c else "")
+                twin = next((k for k, (o, n, _l) in self.news_rows.items()
+                             if k != f.key and o.isChecked() and n.value() == num.value()), None)
+                if on.isChecked() and c:
+                    note.setText(f"Channel {c.number} is “{c.name}” at the moment, so this one won't show on that "
+                                 "number. Pick another number.")
+                elif on.isChecked() and twin:
+                    note.setText(f"Another live channel is on {num.value()} too. Pick another number.")
+                else:
+                    note.setText("")
                 note.setVisible(bool(note.text()))
 
-            on.toggled.connect(show)
-            num.valueChanged.connect(show)
-            link.textChanged.connect(show)
-            show()
+            on.toggled.connect(recheck)
+            num.valueChanged.connect(recheck)
+            link.textChanged.connect(recheck)
+            checks.append(show)
             self.news_rows[f.key] = (on, num, link)
+        more = button("+ Add another live channel")
+
+        def add_one() -> None:
+            hidden = [b for b in own_boxes if b.isHidden()]
+            if hidden:
+                hidden[0].setVisible(True)
+            more.setVisible(len(hidden) > 1)
+
+        more.clicked.connect(add_one)
+        more.setVisible(any(b.isHidden() for b in own_boxes))
+        mr = QHBoxLayout()
+        mr.addWidget(more)
+        mr.addStretch(1)
+        lay.addLayout(mr)
+        recheck()
         row = QHBoxLayout()
         self.news_test = button("Test the live channels")
         self.news_test.clicked.connect(lambda: self._news_run(["--test", *self._news_links(), *(

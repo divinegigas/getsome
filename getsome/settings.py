@@ -80,15 +80,8 @@ DEFAULTS: dict[str, Any] = {
     "news_bbc_link": "",
     "news_ca_link": "",
     # The owner's own live channels: any link pasted in Settings, with a name of the owner's choosing ("" = "Live
-    # Channel 1"/"2"). Off until ticked; never in XCable.
-    "news_my1_on": False,
-    "news_my1_channel": 77,
-    "news_my1_link": "",
-    "news_my1_name": "",
-    "news_my2_on": False,
-    "news_my2_channel": 78,
-    "news_my2_link": "",
-    "news_my2_name": "",
+    # 77" and so on). Off until ticked; never in XCable. Added below DEFAULTS (newsfeed.CUSTOM's numbers: with the
+    # news channels, all of 70–79).
     "channel_layout": 0,
     # On Demand: seconds resting on a title before its preview starts (0 = no previews), seconds of preview
     # before it carries on as the real thing (0 = only when OK is pressed), and two volumes as a percent of
@@ -115,6 +108,12 @@ DEFAULTS: dict[str, Any] = {
     # Folders of the owner's own commercials (subfolders too), used on every channel with commercial breaks
     "commercial_folders": [],
 }
+
+
+# the owner's own live channels (keep in step with newsfeed.CUSTOM, which can't be imported here)
+for _i, _n in enumerate((77, 78, 79, 70, 71, 72, 73), 1):
+    DEFAULTS.update({f"news_my{_i}_on": False, f"news_my{_i}_channel": _n, f"news_my{_i}_link": "",
+                     f"news_my{_i}_name": ""})
 
 
 # 1: guide 2, On Demand 1 (until 28 Nov). 2: Music 3, On Demand 4, guide 5 (owner's line-up, 29 Nov).

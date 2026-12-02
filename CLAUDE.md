@@ -12,11 +12,13 @@ It is built on **FieldStation42** (`vendor/FieldStation42`, a git submodule, MPL
 scheduling and playback engine and adding a proper GUI and polish.
 - **Platform:** Fedora first. Bazzite (immutable) later, via a single-file AppImage. Offline, local files only, no accounts.
   **One exception (owner, 1 Dec):** channel 1 opens VacuumTube (a separate YouTube-on-TV app, `vacuumtube.py`) and
-  downloads it when the owner presses OK; with no network it shows a "no network" card. Nothing else goes online
-  (apart from Check for updates).
+  downloads it when the owner presses OK; with no network it shows a "no network" card. **Second exception (owner,
+  2 Dec): the news channels** (74 Al Jazeera, 75 BBC World Service radio, 76 Global/CBC News; off until ticked in
+  Settings; not in XCable). Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to
+  TV mode; nothing else goes online (apart from Check for updates).
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
 - **Channel line-up:** 1 VacuumTube (not in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
-  5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`).
+  5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels (when on).
 - **Audiobooks:** the audiobook library (Settings → Audiobooks), place kept per book, chapters, speed, sleep timer;
   the cover art on screen (never a visualizer, owner's choice). Built on Music On Demand's screens (`BookDemand(MusicDemand)`).
 - **Music On Demand:** the music library (Settings → Music folders) to browse and play, with original
@@ -90,6 +92,7 @@ getsome/steam.py         running under Steam (Big Picture): env fixes, X11 windo
 getsome/steam_shortcut.py  "Add to Steam" (shortcuts.vdf, binary VDF) + startup artwork safety net; art in steam_art.py
 getsome/headend.py       share channels on the home network (HTTP 4242 + UDP 4243 discovery, pairing, Range files)
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
+getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py
 getsome/ads.py           commercial pool: invented ads, IDs, show promos, own folder; per-channel links
 getsome/updater.py       Settings > Check for updates: git pull + restart, or (AppImage) newest GitHub Release, sha256, swap, restart
@@ -101,7 +104,7 @@ getsome/beds.py          short original beds: jrpg, metal, rock, punk, reggae, s
 getsome/gui/             setup window (theme, main_window, channel_editor, schedule_editor, dialogs, workers)
 android/                 Android cable-box app (Kotlin; flavors neon/xcable; libmpv): TvActivity, Overlay, Player, HeadEnd, PairActivity
 packaging/               build_appimage.sh, AppRun, excludelist (AppImage build); .github/workflows/appimage.yml publishes
-getsome/tv/              TV mode (app, mpv_widget, overlays, bumpers, intermissions, ads_paint, art_paint, guide, menu, ondemand, musicdemand, bookdemand, visualizers, awake, hiss, keys, gamepad)
+getsome/tv/              TV mode (app, mpv_widget, overlays, bumpers, intermissions, ads_paint, art_paint, guide, menu, ondemand, musicdemand, bookdemand, visualizers, vacuumchannel, newschannel, awake, hiss, keys, gamepad)
 ```
 
 ## Owner's setup

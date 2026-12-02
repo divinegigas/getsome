@@ -29,6 +29,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | 🔨 **built, waiting on the owner's first test**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
+| News channels 74–76 (2 Dec) | 🔨 **built, waiting on the owner's first test**: live news inside TV mode (Al Jazeera English, BBC World Service radio, Global News / CBC News), off until ticked in Settings; a separate helper process does all the online work; LIVE rows in the guide; not in XCable or on Android; see "News channels" |
 | Music On Demand (29 Nov) | 🔨 **built, waiting on the owner's first test**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
 | On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 (now 4) preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
 | Added along the way | ✅ movie channels, films in TV channels, up-next bumpers, 5 intermission looks, audio/subtitle menu, 20 guide tracks (RPG + metal/rock/punk/reggae/ska), guide preview window + sound toggle, exit menu, keep-awake, every-episode rotation, clean-up tool, new-episode check, usage dots in pickers, one-click updater, app menu + desktop shortcut, rename to Neon Cable 42 |
@@ -606,7 +607,9 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 - IR remote: key names never reported; the exit menu listens on Backspace / Back / Esc / Q / Stop.
 
 ## Next steps (recommended order)
-0. **VacuumTube on channel 1: the owner's first test** (see "VacuumTube (channel 1)": how leaving it works, and
+0. **News channels: the owner's first test** (see "News channels (74–76)": the real feeds were never reachable
+   from the sandbox, so Settings → **Test the news channels** on the owner's PC is the first real check).
+   **VacuumTube on channel 1: the owner's first test** (see "VacuumTube (channel 1)": how leaving it works, and
    Steam Game Mode on the cable box, are the two things only the owner can check). **Voice search** is parked
    (see "Voice search (parked)").
    **Audiobooks: the owner's first test** (see "Audiobooks"; Music On Demand was "perfect" on the first PC),
@@ -679,6 +682,54 @@ It doesn't need to look official, it needs to be stylish (our own neon card, no 
   window, so it should take over the screen).
 - Cable box (desktop): works the same, locally (the setting isn't shared from the head-end). Android box: not done
   (it could open SmartTube or the YouTube app with an intent).
+
+## News channels (74–76) (2 Dec, owner's request)
+Owner's request: 1–3 special channels "similar to the VacuumTube one" that "pull a live news feed from online and
+contain it within that channel", as "its own little sub program so there is no online interaction with the rest of
+the program". **Owner's decisions (2 Dec):** Al Jazeera, BBC, a Canadian source; BBC News TV isn't free outside the
+UK/US, so **BBC World Service radio** is fine; Canadian = "whatever source we can reliably mirror"; **off by default**;
+**not in XCable** ("keep XCable as a pure fallback of the original concept… don't touch it without being asked") and
+**not on Android** (revisit later); **unlike VacuumTube it must look like you never leave the app**; the guide shows
+each enabled one as live with the source and a glowing graphic.
+
+- **How it stays apart:** `getsome/newsfeed.py` is the only code that goes online, and it never runs inside TV mode
+  or the setup window. Tuning in starts `python -m getsome newsfeed KEY --status-fd N` (own session/process group;
+  `__main__` hands `newsfeed` over before any Qt/FS42/asset start-up). It finds the stream and runs **ffmpeg
+  `-c copy -f mpegts`** into a pipe; TV mode's own mpv plays `fdclose://<read end>` (`MpvWidget.load_stream`), so the
+  picture appears in our window with the usual static. Status comes back as JSON lines on a second pipe (setup,
+  resolving, connecting, streaming, lost, error + kind). Changing channel kills the group (helper, yt-dlp, ffmpeg).
+  If TV mode dies, the pipe breaks and ffmpeg/helper exit with it. Settings' Test / Get-tools buttons run the same
+  helper as a subprocess (`gui/workers.NewsWorker`).
+- **Feeds** (`newsfeed.FEEDS`, tried in order, the last one that worked first, remembered in
+  `apps/newsfeed.json`): 74 **Al Jazeera English** (its own HLS stream, then its YouTube live page); 75 **BBC World
+  Service** radio (BBC's media selector `open.live.bbc.co.uk/mediaselector/6/…/vpid/bbc_world_service`, then two
+  known Akamai HLS addresses and the old Icecast one); 76 **Global News, then CBC News** (their YouTube `/live`
+  pages). Settings keys `news_<aje|bbc|ca>_on` (False) / `news_<key>_channel` (74/75/76). A real channel on the same
+  number keeps it (Settings says so). `~/.config/getsome/news_sources.json` can replace a feed's sources
+  (`{"aje": [{"label": …, "kind": "url"|"bbc"|"youtube", "target": …}]}`): for a moved stream before an update,
+  and for testing.
+- **Tools** (`apps/` under the data folder, sha256 from GitHub's asset digest): **yt-dlp** (the ~3 MB zipimport
+  build, run with our own Python) downloaded the first time a YouTube source is needed; **deno** only if yt-dlp fails
+  and there's no JS runtime (node on PATH is used if present; yt-dlp has needed one for YouTube since 2025.11, with
+  `--remote-components ejs:github` for its solver script). After a failure yt-dlp runs `--update` at most every 20 h.
+  ffmpeg is the computer's own.
+- **TV side** `getsome/tv/newschannel.py` (type `getsome_news`): static + hiss with a "TUNING IN TO …" caption; after
+  12 s a "tuning in" card instead; on the picture a glowing LIVE bug top left for 8 s and the banner
+  ("● LIVE · source", blurb). BBC is sound only: our own card (drawn transmitter mast with rings, the name in neon,
+  LIVE light, London and local time; no logos). Errors in plain words (NO NETWORK, OFF THE AIR, NOT AVAILABLE HERE,
+  CAN'T TUNE IN, SIGNAL KEEPS DROPPING) with OK = try now, and quiet retries behind the card (30 s offline, 90 s
+  others, longer for geo/not live). A drop while playing re-tunes with static; 4 drops in 5 min = error card.
+  `tv/guide.py`: enabled news channels get one glowing block across the grid (ON AIR light, "LIVE · name", blurb).
+- **Tested in the sandbox** (no route to the real feeds): the helper and TV mode against a local fake live HLS
+  stream (picture and sound-only): tune-in, playing, banner/LIVE bug, the radio card, a broken first source skipped,
+  the stream dying mid-play (re-tune, then error card), coming back by itself, unreachable feeds, the guide rows,
+  the Settings section. **Not tested: the real Al Jazeera/BBC/Global/CBC streams, yt-dlp/deno on YouTube, geo
+  limits.** Sound-only streams need a working audio output: with none (the sandbox) mpv ends at once and the channel
+  re-tunes until "signal keeps dropping".
+- **Risks:** YouTube changes break yt-dlp until it updates (it self-updates after a failure); a broadcaster can move
+  its stream (fix in `FEEDS`, or `news_sources.json` meanwhile); CBC/Global may be Canada-only; YouTube may ask
+  "confirm you're not a bot" (shown as CAN'T TUNE IN, retried later). YouTube's terms discourage third-party players
+  (personal use; the owner was told).
 
 ## Voice search (parked, 1 Dec)
 Owner's idea: their remote has a microphone button; speak into On Demand / Music / Audiobooks search. Discussed, then

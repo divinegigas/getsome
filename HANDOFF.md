@@ -694,6 +694,16 @@ unchanged (`_save_settings`, checked: opening and saving changes no setting in e
 point into Settings use `paths.in_settings("Libraries → Music")` (XCable drops the tab name). The dialog reopens on
 the last tab used while the setup window stays open.
 
+## Print schedule (2 Dec, owner's request)
+Setup window → **Print schedule…** (left column; Neon Cable 42 only, XCable left as it is): pick a day (today,
+tomorrow or a date) and this channel or all channels; it saves a PDF (US Letter, one channel per page or more:
+time, title, episode code and title or film details, length; off-air stretches as one line) to Documents and opens
+it in the PDF viewer. `schedule_pdf.listing()` reads `fs42.programmes` for midnight to midnight (merging a
+programme that spans several slots; a note when the schedule isn't built to the end of the day yet), and
+`schedule_pdf.write()` draws with Qt's `QPdfWriter` (no new dependency), bundled fonts. Uses `built_name`, so a
+renamed channel that isn't rebuilt yet still prints. Tested on the demo channels (their 3-minute test episodes make
+long PDFs; real channels come to a page or two per day).
+
 ## News channels (74–76) (2 Dec, owner's request)
 Owner's request: 1–3 special channels "similar to the VacuumTube one" that "pull a live news feed from online and
 contain it within that channel", as "its own little sub program so there is no online interaction with the rest of
@@ -736,6 +746,10 @@ each enabled one as live with the source and a glowing graphic.
   from <host>". A link with no picture gets the radio card by itself (`NewsChannel.sound_only`, from mpv's track
   list at playback-restart; "LIVE SOUND", no London clock, which is the BBC's only). Tested here with local video
   and audio-only HLS streams (picture black under llvmpipe as usual; the radio card and banners were right).
+- **All of 70–79 live** (owner, 2 Dec: "make it an even 10"): `CUSTOM` has seven (`my1`–`my7`: 77, 78, 79, 70,
+  71, 72, 73; `settings.py` adds their keys after DEFAULTS, same numbers). An unnamed one is "Live <number>".
+  Settings shows only the ones in use (ticked, or with a link or name; the first always), and "+ Add another live
+  channel" reveals the next. A note warns when two ticked live channels share a number.
 - **Tools** (`apps/` under the data folder, sha256 from GitHub's asset digest): **yt-dlp** (the ~3 MB zipimport
   build, run with our own Python) downloaded the first time a YouTube source is needed; **deno** only if yt-dlp fails
   and there's no JS runtime (node on PATH is used if present; yt-dlp has needed one for YouTube since 2025.11, with

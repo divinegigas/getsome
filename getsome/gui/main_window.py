@@ -104,6 +104,11 @@ class MainWindow(QMainWindow):
                                "only the channels that use them. In-order shows keep their place.")
         recheck_btn.clicked.connect(self.recheck_files)
         ll.addWidget(recheck_btn)
+        if not paths.XCABLE:                    # XCable stays as it is unless the owner asks (owner, 2 Dec)
+            sched = button("Print schedule…")
+            sched.setToolTip("A day's line-up for this channel or every channel, as a PDF to read or print.")
+            sched.clicked.connect(self._print_schedule)
+            ll.addWidget(sched)
         mark = button("Mark for deletion…")
         mark.setToolTip("Tick the channels you want gone and delete them in one go.\n"
                         "Your shows and films are never touched.")
@@ -401,6 +406,11 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Channels created",
                                     f"{len(dlg.created)} channels were added. They go on the air once they're "
                                     "built: press “Build all changed” when you're ready.")
+
+    def _print_schedule(self) -> None:
+        from .schedule_dialog import ScheduleDialog
+
+        ScheduleDialog(self.channels, self._current(), self).exec()
 
     def delete_channels(self) -> None:
         from PySide6.QtWidgets import QProgressDialog

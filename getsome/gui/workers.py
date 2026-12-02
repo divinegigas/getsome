@@ -170,3 +170,32 @@ class RecheckWorker(QThread):
         except Exception as e:
             _log.exception("recheck failed")
             self.failed.emit(str(e))
+
+
+class NewsWorker(QThread):
+    """Settings → News channels: run the news helper (getsome/newsfeed.py) as its own process, so the setup window
+    itself never goes online either. args: ["--test", "aje", …] or ["--get-tools"]. Each line it prints is passed on."""
+    line = Signal(str)
+    done = Signal(bool)
+
+    def __init__(self, args: list[str]):
+        super().__init__()
+        self.args = args
+
+    def run(self):
+        import subprocess
+
+        from .. import newsfeed, paths
+
+        ok = False
+        try:
+            proc = subprocess.Popen(newsfeed.helper_cmd(*self.args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, cwd=str(paths.APP_DIR.parent))
+            for ln in proc.stdout:
+                if ln.strip():
+                    self.line.emit(ln.strip())
+            ok = proc.wait() == 0
+        except Exception as e:
+            _log.exception("news helper failed")
+            self.line.emit(f"FAILED {e}")
+        self.done.emit(ok)

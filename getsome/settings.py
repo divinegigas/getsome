@@ -66,6 +66,14 @@ DEFAULTS: dict[str, Any] = {
     # Channel 1 opens VacuumTube, a separate app for YouTube on the TV (getsome/vacuumtube.py; downloaded
     # when you first press OK there). Not in XCable.
     "vacuumtube_channel": 0 if paths.XCABLE else 1,
+    # News channels: live news from the internet inside TV mode (getsome/newsfeed.py, a separate helper process
+    # does all the online work). Each one off until switched on in Settings; never in XCable.
+    "news_aje_on": False,
+    "news_aje_channel": 74,
+    "news_bbc_on": False,
+    "news_bbc_channel": 75,
+    "news_ca_on": False,
+    "news_ca_channel": 76,
     "channel_layout": 0,
     # On Demand: seconds resting on a title before its preview starts (0 = no previews), seconds of preview
     # before it carries on as the real thing (0 = only when OK is pressed), and two volumes as a percent of

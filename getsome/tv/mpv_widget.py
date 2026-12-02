@@ -222,6 +222,17 @@ class MpvWidget(QOpenGLWidget):
         self.player["loop-playlist"] = "inf"
         self.player.pause = False
 
+    def load_stream(self, url: str) -> None:
+        """A live MPEG-TS stream from a local pipe (the news channels: "fdclose://N", fed by the newsfeed helper
+        process). No start/end, no cable-box rewrite; mpv owns the pipe and closes it."""
+        args = ["loadfile", url, "replace"]
+        if self._loadfile_takes_index():
+            args.append("-1")
+        args.append("start=none,end=none,loop-file=no,demuxer-lavf-format=mpegts,cache=yes")
+        self.player["loop-playlist"] = "no"
+        self.player.command(*args)
+        self.player.pause = False
+
     def stop(self):
         self.player.command("stop")
 

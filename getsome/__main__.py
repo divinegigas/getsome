@@ -13,6 +13,7 @@
     getsome build [NAME...]         rebuild channels (all, or just those named)
     getsome extend                  add another week to every schedule
     getsome upkeep                  top up schedules running short, rebuild ones that ended
+    getsome newsfeed --test [KEY…]  check the news channels (74–76) can reach their live streams
     getsome add-to-menu             put Neon Cable 42 in the desktop's app menu (remove-from-menu undoes it)
 """
 
@@ -60,6 +61,13 @@ def _build(names: list[str] | None = None, verbose: bool = False) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw = sys.argv[1:] if argv is None else argv
+    if raw[:1] == ["newsfeed"]:
+        # the news channels' online helper (getsome/newsfeed.py): started by TV mode, kept apart from it and
+        # light (no Qt, no FS42, no asset checks)
+        from . import newsfeed
+
+        return newsfeed.main(raw[1:])
     p = argparse.ArgumentParser(prog="getsome", description="90s cable TV from your media library")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd")

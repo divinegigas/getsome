@@ -39,6 +39,7 @@ from .bookdemand import BookDemand
 from .musicdemand import MusicDemand
 from .ondemand import OnDemand
 from .vacuumchannel import VacuumChannel
+from .newschannel import NewsChannel
 from .overlays import OverlayRenderer, OverlayState, load_fonts
 
 _log = logging.getLogger("getsome.tv")
@@ -53,7 +54,8 @@ ONDEMAND_TYPE = "getsome_ondemand"    # the On Demand preview channel (tv/ondema
 MUSIC_TYPE = "getsome_music"          # the Music channel (tv/musicdemand.py)
 BOOK_TYPE = "getsome_books"           # the Audiobooks channel (tv/bookdemand.py)
 VTUBE_TYPE = "getsome_vacuumtube"     # channel 1: opens VacuumTube (tv/vacuumchannel.py)
-BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE)
+NEWS_TYPE = "getsome_news"            # 74-76: live news from the internet (tv/newschannel.py, getsome/newsfeed.py)
+BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, NEWS_TYPE)
 CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until this much is left
 
 
@@ -62,6 +64,7 @@ from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 
 class TVWindow(QMainWindow):
     vtube_ready = Signal(object)        # a VacuumTube download / install finished (from its thread)
+    news_status = Signal(object)        # (generation, status line) from a news channel's helper process
 
     def __init__(self, windowed: bool = False, start_channel: int | None = None):
         super().__init__()
@@ -116,6 +119,10 @@ class TVWindow(QMainWindow):
         self.vtube = VacuumChannel(self)  # channel 1: VacuumTube
         self.renderer.vtube = self.vtube
         self.vtube_ready.connect(self.vtube.got)
+        self.news = NewsChannel(self)     # 74-76: live news (the online part runs in a separate process)
+        self.renderer.news = self.news
+        self.news_status.connect(self.news.status)
+        self.renderer.guide.live = lambda: self.news_feeds   # number -> newsfeed.Feed, for the guide's LIVE rows
         self.awake = KeepAwake()
         self.last_input = time.monotonic()
         self.awake_timer = QTimer(self, interval=60_000, timeout=self._check_awake)
@@ -231,9 +238,11 @@ class TVWindow(QMainWindow):
                     pass
         if self.vtube.active:
             self.vtube.tick()
+        if self.news.active:
+            self.news.tick()
         if (self.music_menu.open or self.menu.open or self.exit_menu.open or self.state.animating()
                 or self.state.static_shown > 0.001 or self.vod.animating() or any(a.animating() for a in self.audio)
-                or self.vtube.animating()):
+                or self.vtube.animating() or self.news.animating()):
             self.video.update()
 
     # ------------------------------------------------------------------ tuning
@@ -247,6 +256,8 @@ class TVWindow(QMainWindow):
                 a.leave()                   # ...or off Music / Audiobooks
         if self.vtube.active:
             self.vtube.leave()              # ...or off channel 1 (closes VacuumTube if it's open)
+        if self.news.active:
+            self.news.leave()               # ...or off a news channel (stops its helper: nothing more goes online)
         index %= len(self.channels)
         if index != self.index:
             self.prev_index = self.index
@@ -322,6 +333,11 @@ class TVWindow(QMainWindow):
             self.video.stop()
             self.vtube.start()
             self._finish_tuning(token)
+            return
+
+        if ch.network_type == NEWS_TYPE:
+            self.seg = None
+            self.news.start(self.news_feeds[ch.number], ch.number)   # finishes tuning once the picture is on
             return
 
         if ch.network_type in NO_SIGNAL_TYPES:
@@ -1039,6 +1055,9 @@ class TVWindow(QMainWindow):
         return next((a for a in self.audio if a.active), None)
 
     def _on_restart(self):
+        if self.news.active:
+            self.news.on_restart()
+            return
         if self._audio_svc():
             self._audio_svc().on_restart()
             if self.tuning:
@@ -1105,6 +1124,8 @@ class TVWindow(QMainWindow):
             self._stalls = 0
 
     def _on_ended(self, reason: str):
+        if self.news.active:
+            return                          # the helper's own status says what happened
         if self._audio_svc():
             if not self._closing:
                 self._audio_svc().on_ended(reason)
@@ -1257,6 +1278,9 @@ class TVWindow(QMainWindow):
         if self.vtube.active and self.vtube.key(action):
             self.video.update()
             return True
+        if self.news.active and self.news.key(action):
+            self.video.update()
+            return True
         if digit is not None:
             self._digit(digit)
             return True
@@ -1324,8 +1348,17 @@ class TVWindow(QMainWindow):
         vt = 0 if paths.XCABLE else int(self.settings.get("vacuumtube_channel") or 0)
         if vt and all(c.number != vt for c in chans):
             chans.append(fs42.Channel(vt, "VacuumTube", VTUBE_TYPE))
+        from .. import newsfeed
+
+        self.news_feeds = {}
+        for feed, n in newsfeed.enabled():          # never in XCable
+            if all(c.number != n for c in chans):
+                chans.append(fs42.Channel(n, feed.short, NEWS_TYPE))
+                self.news_feeds[n] = feed
         chans.sort(key=lambda c: c.number)
-        return chans, real
+        # the guide lists the real channels and the news channels (as "live")
+        listed = sorted(real + [c for c in chans if c.network_type == NEWS_TYPE], key=lambda c: c.number)
+        return chans, listed
 
     def _back_to_cable(self) -> None:
         """Leave On Demand or Music: back to the channel you were on (not the On Demand or Music
@@ -1643,6 +1676,7 @@ class TVWindow(QMainWindow):
     def closeEvent(self, ev):
         self._closing = True
         self.vtube.leave()
+        self.news.leave()
         self.vod.shutdown()
         self.mod.shutdown()
         self.abk.shutdown()

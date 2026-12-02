@@ -24,6 +24,7 @@ from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
 _log = logging.getLogger("getsome.guide")
 
 WINDOW_MIN = 90          # minutes shown across the grid
+LIVE_TYPE = "getsome_news"  # the news channels (tv/newschannel.py): "live" rows
 REFRESH_S = 30
 
 
@@ -63,6 +64,9 @@ class GuideData:
         t1 = t0 + dt.timedelta(minutes=WINDOW_MIN)
         rows = []
         for ch in self.channels:
+            if ch.network_type == LIVE_TYPE:
+                rows.append((ch, []))           # a live news channel: drawn as one LIVE block, no schedule
+                continue
             try:
                 progs = fs42.programmes(ch.name, t0 - dt.timedelta(minutes=1), t1)
             except Exception as e:
@@ -88,6 +92,7 @@ class GuideRenderer:
         self.preview_image = lambda: None          # -> QImage | None, the latest frame
         self.preview_info: dict | None = None      # number, name, title, sub, since, seconds, nosignal
         self.hidden = lambda: set()                # channel numbers whose listings are hidden (locked)
+        self.live = lambda: {}                     # number -> newsfeed.Feed for the news channels' LIVE rows
         self._noise = overlays.StaticNoise(frames=6)
 
     # ---------------------------------------------------------------- background
@@ -232,6 +237,9 @@ class GuideRenderer:
         p.drawText(QPointF(name_x, cell.center().y() + fm.ascent() / 2.6),
                    fm.elidedText(ch.name.upper(), Qt.ElideRight, cell.right() - name_x - 8 * unit))
 
+        if ch.network_type == LIVE_TYPE:
+            self._live_row(p, ch, QRectF(x_of(t0), r.top(), x_of(t1) - x_of(t0), r.height()), unit)
+            return
         if not progs:
             p.setPen(QColor(150, 140, 200))
             p.drawText(QPointF(x_of(t0) + 16 * unit, cell.center().y() + 10 * unit), "No listings")
@@ -272,6 +280,54 @@ class GuideRenderer:
                 p.setPen(QColor(CYAN))
                 p.drawText(QPointF(box.left() + 14 * unit, box.bottom() - 12 * unit),
                            fm2.elidedText(sub, Qt.ElideRight, box.width() - 24 * unit))
+
+    def _live_row(self, p: QPainter, ch, r: QRectF, unit: float) -> None:
+        """A news channel: one block across the whole grid, glowing, with an ON AIR light and the source."""
+        import math
+
+        feed = self.live().get(ch.number)
+        t = time.monotonic()
+        pulse = 0.5 + 0.5 * math.sin(t * 2.6)
+        box = r.adjusted(2 * unit, 0, -2 * unit, 0)
+        path = QPainterPath()
+        path.addRoundedRect(box, 6 * unit, 6 * unit)
+        g = QLinearGradient(box.topLeft(), box.topRight())
+        g.setColorAt(0.0, QColor(120, 10, 40, 200))
+        g.setColorAt(0.35, QColor(60, 10, 90, 215))
+        g.setColorAt(1.0, QColor(20, 30, 80, 215))
+        p.fillPath(path, g)
+        for width, alpha in ((7 * unit, int(30 + 50 * pulse)), (2.5 * unit, int(150 + 100 * pulse))):
+            p.setPen(QPen(QColor(255, 40, 70, alpha), width))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+        # ON AIR light
+        cy = box.center().y()
+        dot = QPointF(box.left() + 30 * unit, cy)
+        from PySide6.QtGui import QRadialGradient
+
+        halo = QRadialGradient(dot, 20 * unit)
+        halo.setColorAt(0.0, QColor(255, 235, 235))
+        halo.setColorAt(0.35, QColor(255, 40, 70, int(170 + 85 * pulse)))
+        halo.setColorAt(1.0, QColor(255, 40, 70, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(dot, 20 * unit, 20 * unit)
+        x = box.left() + 60 * unit
+        p.setFont(font("text", int(30 * unit)))
+        fm = QFontMetricsF(p.font())
+        p.setPen(QColor(255, 120, 140))
+        p.drawText(QPointF(x, box.top() + fm.ascent() + 6 * unit), "LIVE")
+        x2 = x + fm.horizontalAdvance("LIVE  ") + 8 * unit
+        p.setPen(QColor("#ffffff"))
+        name = feed.name if feed else ch.name.title()
+        p.drawText(QPointF(x2, box.top() + fm.ascent() + 6 * unit),
+                   fm.elidedText(f"·  {name}", Qt.ElideRight, box.right() - x2 - 14 * unit))
+        if box.height() > 70 * unit:
+            p.setFont(font("text", int(23 * unit)))
+            fm2 = QFontMetricsF(p.font())
+            p.setPen(QColor(CYAN))
+            sub = (feed.blurb if feed else "Live") + "  ·  online"
+            p.drawText(QPointF(x, box.bottom() - 12 * unit), fm2.elidedText(sub, Qt.ElideRight, box.right() - x - 14 * unit))
 
     def _preview(self, p: QPainter, box: QRectF, unit: float) -> None:
         """Live picture from one channel at a time, with its name and what's on."""

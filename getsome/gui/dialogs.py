@@ -1069,6 +1069,7 @@ class SettingsDialog(QDialog):
         self._music_ui(lay)
         if not paths.XCABLE:
             self._vacuumtube_ui(lay)
+            self._news_ui(lay)
 
         lay.addWidget(h2("Commercial breaks"))
         row = QHBoxLayout()
@@ -1428,8 +1429,93 @@ class SettingsDialog(QDialog):
             "and controllers. Tune to this channel and it opens; close it (BACK on its home screen, or Select / "
             "View on a game controller) and you're back on the cable. If it isn't on this computer, the channel "
             "offers to download it (from its GitHub page; the Flatpak from Flathub if the download won't run). "
-            "This channel is the only part of the app that uses the internet."
+            "This channel and the news channels (below) are the only parts of the app that use the internet."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
+
+    def _news_ui(self, lay) -> None:
+        """Settings → News channels: each one on or off, its number, and Test / Get the news tuner (both run the
+        news helper as a separate process)."""
+        from .. import newsfeed
+
+        lay.addWidget(h2("News channels (live, from the internet)"))
+        mine = {c.number: c for c in model.load()}
+        self.news_rows = {}
+        for f in newsfeed.FEEDS:
+            row = QHBoxLayout()
+            on = QCheckBox(f.name)
+            on.setChecked(bool(self.s.get(f.on_key)))
+            row.addWidget(on, 1)
+            row.addWidget(QLabel("channel"))
+            num = QSpinBox()
+            num.setRange(1, 999)
+            num.setValue(int(self.s.get(f.channel_key) or f.number))
+            num.setFixedWidth(110)
+            row.addWidget(num)
+            lay.addLayout(row)
+            note = hint("")
+            lay.addWidget(note)
+
+            def show(_=None, f=f, on=on, num=num, note=note):
+                c = mine.get(num.value())
+                note.setText(f"Channel {c.number} is “{c.name}” at the moment, so this one won't show on that "
+                             "number. Pick another number." if on.isChecked() and c else "")
+                note.setVisible(bool(note.text()))
+
+            on.toggled.connect(show)
+            num.valueChanged.connect(show)
+            show()
+            self.news_rows[f.key] = (on, num)
+        row = QHBoxLayout()
+        self.news_test = button("Test the news channels")
+        self.news_test.clicked.connect(lambda: self._news_run(["--test", *(
+            [k for k, (on, _n) in self.news_rows.items() if on.isChecked()] or list(self.news_rows))]))
+        row.addWidget(self.news_test)
+        self.news_tools = button("Get the news tuner now")
+        self.news_tools.clicked.connect(lambda: self._news_run(["--get-tools"]))
+        row.addWidget(self.news_tools)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.news_status = hint("Ready." if newsfeed.tools_ready() else
+                                "The news tuner (yt-dlp, about 3 MB) downloads the first time a channel needs it.")
+        lay.addWidget(self.news_status)
+        lay.addWidget(hint(
+            "Live news inside TV mode, like any other channel: static while it tunes in, then the picture (the BBC "
+            "World Service is radio, with its own screen). They're the only channels that use the internet, and "
+            "only while you're on one: a separate helper does the online part, so everything else still works with "
+            "no network. Each one is off until you tick it. The guide lists them as LIVE. Al Jazeera plays its own "
+            "stream; Global News and CBC News play their YouTube live streams, using the free yt-dlp tool (downloaded "
+            "once, kept up to date by itself)."))
+
+    def _news_run(self, args: list[str]) -> None:
+        from .workers import NewsWorker
+
+        if getattr(self, "_news_worker", None) is not None and self._news_worker.isRunning():
+            return
+        self.news_test.setEnabled(False)
+        self.news_tools.setEnabled(False)
+        self.news_status.setText("Testing (a few seconds per channel)…" if args[0] == "--test" else "Connecting…")
+        results: list[str] = []
+        w = NewsWorker(args)
+
+        def line(text: str) -> None:
+            if text.startswith(("OK ", "FAILED ")):
+                ok, _, rest = text.partition(" ")
+                _key, _, rest = rest.partition(" ")
+                results.append(("✔ " if ok == "OK" else "✘ ") + rest)
+                self.news_status.setText("\n".join(results))
+            elif text == "READY":
+                self.news_status.setText("The news tuner is ready.")
+            else:
+                self.news_status.setText(text + "…")
+
+        def done(_ok: bool) -> None:
+            self.news_test.setEnabled(True)
+            self.news_tools.setEnabled(True)
+
+        w.line.connect(line)
+        w.done.connect(done)
+        self._news_worker = w
+        w.start()
 
     def _vt_status(self) -> None:
         from .. import vacuumtube as vt
@@ -1645,6 +1731,9 @@ class SettingsDialog(QDialog):
         self.s["book_channel"] = self.book_ch.value()
         if hasattr(self, "vt_ch"):
             self.s["vacuumtube_channel"] = self.vt_ch.value()
+        for key, (on, num) in getattr(self, "news_rows", {}).items():
+            self.s[f"news_{key}_on"] = on.isChecked()
+            self.s[f"news_{key}_channel"] = num.value()
         self.s["book_speed"] = float(self.book_speed.currentData())
         self.s["launch_into_tv"] = self.launch_tv.isChecked()
         self.s["remember_last_channel"] = self.remember.isChecked()

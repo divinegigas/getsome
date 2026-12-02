@@ -217,6 +217,7 @@ class OverlayRenderer:
         self.mod = None              # MusicDemand (tv/musicdemand.py)
         self.abk = None              # BookDemand (tv/bookdemand.py)
         self.vtube = None            # VacuumChannel (tv/vacuumchannel.py), channel 1
+        self.news = None             # NewsChannel (tv/newschannel.py), 74-76
 
     def paint(self, p: QPainter, w: int, h: int) -> None:
         s = self.s
@@ -259,6 +260,8 @@ class OverlayRenderer:
         if self.vtube is not None and self.vtube.mode is not None:
             self.vtube.paint(p, w, h)
         self.noise.draw(p, w, h, s.static_shown)
+        if self.news is not None and self.news.mode is not None:
+            self.news.paint(p, w, h)         # after the static: its "tuning in" caption sits on top of it
 
         unit = h / 1080.0
         if s.locked and s.static_shown < 0.5:

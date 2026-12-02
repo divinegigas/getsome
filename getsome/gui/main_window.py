@@ -260,6 +260,9 @@ class MainWindow(QMainWindow):
                    ("guide_channel", "TV guide")))
         bits = [f"{int(s.get(k) or 0)} {name}" for k, name in keys
                 if int(s.get(k) or 0) and int(s.get(k) or 0) not in mine]
+        from .. import newsfeed
+
+        bits += [f"{n} {f.name.split(' (')[0]} (live)" for f, n in newsfeed.enabled() if n not in mine]
         return ("Built-in channels: " + "  ·  ".join(bits) + " (see Settings)." if bits
                 else "Built-in channels are off or covered by your own (see Settings).")
 

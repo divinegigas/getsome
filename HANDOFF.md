@@ -683,6 +683,17 @@ It doesn't need to look official, it needs to be stylish (our own neon card, no 
 - Cable box (desktop): works the same, locally (the setting isn't shared from the head-end). Android box: not done
   (it could open SmartTube or the YouTube app with an intent).
 
+## Settings tabs (2 Dec, owner's request)
+The Settings window had grown too long. **Neon Cable 42** now has three tabs: **Main** (Updates at the top, Starting
+up, Picture & sound, then the channels: guide, On Demand, VacuumTube, News channels, Commercial breaks, Restricted
+channels), **Libraries** (TV, movie, music, audiobook and commercial folders, with the Music and Audiobooks channel
+options), **System & fixes** (shortcuts and Steam, Home network, Remote control / Fix the OK button, Maintenance).
+**XCable keeps its single page in the original order** (owner: XCable isn't changed unless asked). `SettingsDialog`
+builds each section into its own block (`sec(key)`) and places the blocks at the end per edition; saving is
+unchanged (`_save_settings`, checked: opening and saving changes no setting in either edition). On-screen hints that
+point into Settings use `paths.in_settings("Libraries → Music")` (XCable drops the tab name). The dialog reopens on
+the last tab used while the setup window stays open.
+
 ## News channels (74–76) (2 Dec, owner's request)
 Owner's request: 1–3 special channels "similar to the VacuumTube one" that "pull a live news feed from online and
 contain it within that channel", as "its own little sub program so there is no online interaction with the rest of

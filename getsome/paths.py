@@ -29,6 +29,13 @@ def launcher_path() -> Path:
     return Path(APPIMAGE) if APPIMAGE else APP_DIR.parent / LAUNCHER
 
 
+def in_settings(where: str) -> str:
+    """Where something is in Settings, for on-screen hints: "Settings → Libraries → Music" (Neon Cable 42 has tabs since
+    2 Dec); XCable keeps its single page, so there it's "Settings → Music"."""
+    tab, sep, rest = where.partition(" → ")
+    return "Settings → " + (rest if XCABLE and sep else where)
+
+
 def launch_hint() -> str:
     """How the owner starts it from a terminal, for messages: ./getsome.sh or ./NeonCable42-x86_64.AppImage."""
     return f"./{Path(APPIMAGE).name}" if APPIMAGE else f"./{LAUNCHER}"

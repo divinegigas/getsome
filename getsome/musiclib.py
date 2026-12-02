@@ -468,7 +468,8 @@ def catalog() -> dict:
         data = _load_scan()
         note = ""
         if not folders():
-            note = "Add your music folders in setup (Settings → Music folders) to fill Music On Demand."
+            note = (f"Add your music folders in setup ({paths.in_settings('Libraries → Music')}) to fill Music On "
+                    "Demand.")
         elif not data or data.get("folders") != folders():
             note = "Reading your music folders for the first time…"
             data = {}

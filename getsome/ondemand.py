@@ -184,7 +184,8 @@ def catalog() -> dict:
         shows, movies = library.cached(), library.cached_movies()
         note = ""
         if not library.folders() and not library.movie_folders():
-            note = "Add your TV and movie folders in setup (Settings → Library) to fill On Demand."
+            note = (f"Add your TV and movie folders in setup ({'Settings → Library' if paths.XCABLE else 'Settings → Libraries'}) "
+                    "to fill On Demand.")
         elif shows is None and movies is None:
             note = "Open setup and press Rescan in “Add shows” so On Demand can see the library."
         locks = _restricted_map()

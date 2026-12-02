@@ -219,7 +219,8 @@ def catalog() -> dict:
         data = musiclib._load_scan(p, SCAN_VERSION)
         note = ""
         if not folders():
-            note = "Add your audiobook folders in setup (Settings → Audiobooks) to fill this channel."
+            note = (f"Add your audiobook folders in setup ({paths.in_settings('Libraries → Audiobooks')}) to fill this "
+                    "channel.")
         elif not data or data.get("folders") != folders():
             note = "Reading your audiobook folders for the first time…"
             data = {}

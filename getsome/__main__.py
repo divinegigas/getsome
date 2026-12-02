@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         from . import booklib
 
         if not booklib.folders():
-            print("No audiobook folders yet: add them in the setup window (Settings → Audiobooks).")
+            print(f"No audiobook folders yet: add them in the setup window ({paths.in_settings('Libraries → Audiobooks')}).")
             return 1
         data = booklib.scan(lambda i, n, where: print(f"\r{i}" + (f"/{n}" if n else "") + " files", end="", flush=True))
         cat = booklib.catalog()

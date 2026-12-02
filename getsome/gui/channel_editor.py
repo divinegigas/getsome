@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .. import channel_writer, library, model
+from .. import channel_writer, library, model, paths
 from . import theme
 from .dialogs import ShowPicker, button, ensure_library, h2, hint
 
@@ -226,7 +226,7 @@ class ChannelEditor(QFrame):
         self.ads = QCheckBox("Commercial breaks")
         self.ads.setToolTip("Breaks inside episodes at chapter markers, or else at the usual act-break points\n"
                             "for the episode's length (like TV was cut), and after each show.\n"
-                            "Show cards, trivia and your own commercials (Settings → Commercial folders).")
+                            f"Show cards, trivia and your own commercials ({paths.in_settings('Libraries → Commercial folders')}).")
         self.ads.toggled.connect(self._ads_changed)
         adrow.addWidget(self.ads)
         self.black = QCheckBox("find the real act breaks (slower first build)")
@@ -235,7 +235,7 @@ class ChannelEditor(QFrame):
                               "Use it on a channel where breaks cut into scenes.")
         self.black.toggled.connect(self._black_changed)
         adrow.addWidget(self.black)
-        self.ads_note = QLabel("Your own commercials: Settings → Commercial folders")
+        self.ads_note = QLabel(f"Your own commercials: {paths.in_settings('Libraries → Commercial folders')}")
         self.ads_note.setObjectName("dim")
         adrow.addWidget(self.ads_note)
         # older channels may have their own ads folder: they keep it, and can stop using it here
@@ -344,7 +344,7 @@ class ChannelEditor(QFrame):
         if self.ch.ad_folder and QMessageBox.question(
                 self, "This channel's ads folder",
                 f"This channel also plays ads from:\n{self.ch.ad_folder}\n\nStop using it on this channel? "
-                "(Add it in Settings → Commercial folders to use it on every channel.)") == QMessageBox.Yes:
+                f"(Add it in {paths.in_settings('Libraries → Commercial folders')} to use it on every channel.)") == QMessageBox.Yes:
             self.ch.ad_folder = ""
             self._update_ads_ui()
             self._commit()

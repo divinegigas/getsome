@@ -376,7 +376,7 @@ def movies_report(parent, found: int, new: int) -> None:
         box.setDetailedText("\n".join(f"{path}\n    {why}" for path, why in left))
     elif not new:
         box.setInformativeText("New films not showing up? Check they're inside one of these folders "
-                               "(Settings → Movie library folders).")
+                               f"({paths.in_settings('Libraries → Movie library folders')}).")
     if extras:
         box.setInformativeText((box.informativeText() + "\n\n" if box.informativeText() else "")
                                + f"({extras} trailers and extras skipped, as they should be.)")
@@ -829,127 +829,50 @@ class BuildDialog(QDialog):
 
 
 class SettingsDialog(QDialog):
+    _last_tab = 0
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(560)
         self.s = settings.load()
-        from PySide6.QtWidgets import QScrollArea
+        from PySide6.QtWidgets import QScrollArea, QTabWidget
 
         outer = QVBoxLayout(self)
         outer.addWidget(theme.ChromeLabel("SETTINGS", 26))
-        # the settings outgrew a 1080p screen: they scroll, Save/Cancel stay put
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setObjectName("settingsScroll")
-        scroll.setStyleSheet("QScrollArea#settingsScroll, QWidget#settingsBody { background: transparent; }")
-        scroll.viewport().setAutoFillBackground(False)
-        body = QWidget()
-        body.setObjectName("settingsBody")
-        lay = QVBoxLayout(body)
-        lay.setContentsMargins(0, 0, 12, 0)
-        scroll.setWidget(body)
-        outer.addWidget(scroll, 1)
+        # Neon: three tabs (owner, 2 Dec: the one long page had grown too long). XCable keeps its single page in
+        # the original order (owner: XCable isn't changed unless asked). Each section is built into its own block
+        # here and placed at the end. Only the layout differs: every setting is still saved by _save_settings().
         self.outer = outer
+        self._sections: dict[str, QWidget] = {}
 
-        lay.addWidget(h2("Shortcuts"))
-        row = QHBoxLayout()
-        self.menu_label = QLabel("")
-        self.menu_label.setObjectName("dim")
-        self.menu_label.setWordWrap(True)
-        row.addWidget(self.menu_label, 1)
-        self.menu_btn = button("")
-        self.menu_btn.clicked.connect(self._toggle_menu)
-        row.addWidget(self.menu_btn)
-        lay.addLayout(row)
-        row = QHBoxLayout()
-        self.desk_label = QLabel("")
-        self.desk_label.setObjectName("dim")
-        self.desk_label.setWordWrap(True)
-        row.addWidget(self.desk_label, 1)
-        self.desk_btn = button("")
-        self.desk_btn.clicked.connect(self._toggle_desktop)
-        row.addWidget(self.desk_btn)
-        lay.addLayout(row)
-        row = QHBoxLayout()
-        steam_label = QLabel(f"Steam: adds {paths.APP_NAME} to your Steam library with its own artwork, starting "
-                             "straight in TV mode (great for Big Picture). Close Steam first.")
-        steam_label.setObjectName("dim")
-        steam_label.setWordWrap(True)
-        row.addWidget(steam_label, 1)
-        steam_btn = button("Add to Steam")
-        steam_btn.clicked.connect(self._add_to_steam)
-        row.addWidget(steam_btn)
-        lay.addLayout(row)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("When Steam starts it"))
-        self.steam_window = QComboBox()
-        self.steam_window.addItem("Normal window (every remote button works)", "wayland")
-        self.steam_window.addItem("Compatibility window (only if Big Picture shows no picture)", "x11")
-        self.steam_window.setCurrentIndex(max(0, self.steam_window.findData(self.s.get("steam_window", "wayland"))))
-        self.steam_window.setToolTip("The compatibility window can't receive some remote buttons, such as OK.\n"
-                                     "Use Enter on a keyboard instead if you need it.")
-        row.addWidget(self.steam_window, 1)
-        lay.addLayout(row)
-        self._menu_ui()
+        def sec(key: str) -> QVBoxLayout:
+            w = QWidget()
+            w.setObjectName("settingsBody")
+            box = QVBoxLayout(w)
+            box.setContentsMargins(0, 0, 0, 0)
+            self._sections[key] = w
+            return box
 
-        lay.addWidget(h2("TV library folders"))
-        self.folders = QListWidget()
-        self.folders.addItems(self.s.get("library_folders", []))
-        self.folders.setMaximumHeight(110)
-        self.folders.setTextElideMode(Qt.ElideMiddle)
-        self.folders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lay.addWidget(self.folders)
-        row = QHBoxLayout()
-        add = button("Add folder…")
-        add.clicked.connect(self._add_folder)
-        rm = button("Remove")
-        rm.clicked.connect(lambda: [self.folders.takeItem(self.folders.row(i)) for i in self.folders.selectedItems()])
-        row.addWidget(add)
-        row.addWidget(rm)
-        row.addStretch(1)
-        lay.addLayout(row)
-        lay.addWidget(hint("Folders that contain your show folders, e.g. “…/Media/TV shows”."))
+        # ---- Main: updates first, then how TV mode starts and sounds, then the channels
+        from .. import updater
 
-        lay.addWidget(h2("Movie library folders"))
-        self.mfolders = QListWidget()
-        self.mfolders.addItems(self.s.get("movie_folders", []))
-        self.mfolders.setMaximumHeight(80)
-        self.mfolders.setTextElideMode(Qt.ElideMiddle)
-        self.mfolders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lay.addWidget(self.mfolders)
+        lay = sec("updates")
+        lay.addWidget(h2("Updates"))
         row = QHBoxLayout()
-        addm = button("Add folder…")
-        addm.clicked.connect(lambda: self._add_to(self.mfolders, "Choose a movies folder"))
-        rmm = button("Remove")
-        rmm.clicked.connect(lambda: [self.mfolders.takeItem(self.mfolders.row(i)) for i in self.mfolders.selectedItems()])
-        row.addWidget(addm)
-        row.addWidget(rmm)
-        row.addStretch(1)
+        self.update_label = QLabel(f"Version {updater.version()}" if updater.available()
+                                   else f"This copy of {paths.APP_NAME} can't update itself.")
+        self.update_label.setObjectName("dim")
+        self.update_label.setWordWrap(True)
+        row.addWidget(self.update_label, 1)
+        self.update_btn = button("Check for updates")
+        self.update_btn.setEnabled(updater.available())
+        self.update_btn.clicked.connect(self._check_updates)
+        row.addWidget(self.update_btn)
         lay.addLayout(row)
+        lay.addWidget(hint(f"Downloads the newest {paths.APP_NAME} and restarts. Your channels, settings and media are kept."))
 
-        lay.addWidget(h2("Commercial folders"))
-        self.cfolders = QListWidget()
-        self.cfolders.addItems(self.s.get("commercial_folders", []))
-        self.cfolders.setMaximumHeight(80)
-        self.cfolders.setTextElideMode(Qt.ElideMiddle)
-        self.cfolders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lay.addWidget(self.cfolders)
-        row = QHBoxLayout()
-        addc = button("Add folder…")
-        addc.clicked.connect(lambda: self._add_to(self.cfolders, "Choose a folder of commercials"))
-        rmc = button("Remove")
-        rmc.clicked.connect(lambda: [self.cfolders.takeItem(self.cfolders.row(i)) for i in self.cfolders.selectedItems()])
-        row.addWidget(addc)
-        row.addWidget(rmc)
-        row.addStretch(1)
-        lay.addLayout(row)
-        lay.addWidget(hint("Your own commercials (old TV ads, station idents, trailers…), subfolders included. They play "
-                           "on every channel with “Commercial breaks” ticked. After changing these, press "
-                           "“Build all changed”."))
-
+        lay = sec("start")
         lay.addWidget(h2("Starting up"))
         self.launch_tv = QCheckBox("Launch straight into TV mode (skip this setup window)")
         self.launch_tv.setChecked(bool(self.s.get("launch_into_tv")))
@@ -974,6 +897,23 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         lay.addLayout(row)
 
+        lay = sec("picture")
+        lay.addWidget(h2("Picture & sound"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Video decoding"))
+        self.hwdec = QComboBox()
+        self.hwdec.addItem("Software (safest)", "no")
+        self.hwdec.addItem("Graphics card (less CPU, try it on AMD/Intel)", "auto-safe")
+        self.hwdec.setCurrentIndex(0 if self.s.get("hwdec", "no") == "no" else 1)
+        row.addWidget(self.hwdec, 1)
+        lay.addLayout(row)
+        self.volume = self._slider(lay, "TV volume", int(self.s.get("volume", 100)), 130)
+        self.ad_volume = self._slider(lay, "Commercials (% of TV)", int(self.s.get("ad_volume", 50)), 100)
+        self.hiss = self._slider(lay, "Static hiss volume", int(self.s.get("hiss_volume", 35)), 100)
+
+        lay = sec("make_room")
+        self._make_room_ui(lay)
+        lay = sec("guide")
         lay.addWidget(h2("TV guide channel"))
         row = QHBoxLayout()
         row.addWidget(QLabel("Guide on channel"))
@@ -1033,6 +973,7 @@ class SettingsDialog(QDialog):
         lay.addLayout(row)
         lay.addWidget(hint("Also switchable with MENU while you're on the guide."))
 
+        lay = sec("ondemand")
         lay.addWidget(h2("On Demand"))
         row = QHBoxLayout()
         row.addWidget(QLabel("On Demand channel"))
@@ -1066,11 +1007,12 @@ class SettingsDialog(QDialog):
                            "then carry on full screen as the real thing. Changes apply the next time TV mode "
                            "starts."))
 
-        self._music_ui(lay)
+        lay = sec("online")
         if not paths.XCABLE:
             self._vacuumtube_ui(lay)
             self._news_ui(lay)
 
+        lay = sec("ads")
         lay.addWidget(h2("Commercial breaks"))
         row = QHBoxLayout()
         row.addWidget(QLabel("Fake product ads"))
@@ -1081,8 +1023,9 @@ class SettingsDialog(QDialog):
         self.products.setCurrentIndex(max(0, self.products.findData(self.s.get("ads_products", "few"))))
         row.addWidget(self.products, 1)
         lay.addLayout(row)
-        lay.addWidget(hint("For channels with “Commercial breaks” ticked. Rebuild after changing this (Maintenance → Rebuild all channels, below)."))
+        lay.addWidget(hint("For channels with “Commercial breaks” ticked. Rebuild after changing this (" + ("Maintenance → Rebuild all channels, below" if paths.XCABLE else "System & fixes tab → Maintenance → Rebuild all channels") + ")."))
 
+        lay = sec("restricted")
         lay.addWidget(h2("Restricted channels"))
         row = QHBoxLayout()
         row.addWidget(QLabel("PIN"))
@@ -1110,40 +1053,119 @@ class SettingsDialog(QDialog):
                            "typed on the remote (press OK on the channel). Watching a restricted channel keeps them open; they lock again quietly after the time above spent on "
                            "other channels, and always when TV mode closes."))
 
-        lay.addWidget(h2("Picture & sound"))
+        # ---- Libraries: where the shows, films, music, audiobooks and commercials are
+        lay = sec("tv")
+        lay.addWidget(h2("TV library folders"))
+        self.folders = QListWidget()
+        self.folders.addItems(self.s.get("library_folders", []))
+        self.folders.setMaximumHeight(110)
+        self.folders.setTextElideMode(Qt.ElideMiddle)
+        self.folders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(self.folders)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Video decoding"))
-        self.hwdec = QComboBox()
-        self.hwdec.addItem("Software (safest)", "no")
-        self.hwdec.addItem("Graphics card (less CPU, try it on AMD/Intel)", "auto-safe")
-        self.hwdec.setCurrentIndex(0 if self.s.get("hwdec", "no") == "no" else 1)
-        row.addWidget(self.hwdec, 1)
+        add = button("Add folder…")
+        add.clicked.connect(self._add_folder)
+        rm = button("Remove")
+        rm.clicked.connect(lambda: [self.folders.takeItem(self.folders.row(i)) for i in self.folders.selectedItems()])
+        row.addWidget(add)
+        row.addWidget(rm)
+        row.addStretch(1)
         lay.addLayout(row)
-        self.volume = self._slider(lay, "TV volume", int(self.s.get("volume", 100)), 130)
-        self.ad_volume = self._slider(lay, "Commercials (% of TV)", int(self.s.get("ad_volume", 50)), 100)
-        self.hiss = self._slider(lay, "Static hiss volume", int(self.s.get("hiss_volume", 35)), 100)
+        lay.addWidget(hint("Folders that contain your show folders, e.g. “…/Media/TV shows”."))
 
-        from .. import updater
+        lay = sec("movies")
+        lay.addWidget(h2("Movie library folders"))
+        self.mfolders = QListWidget()
+        self.mfolders.addItems(self.s.get("movie_folders", []))
+        self.mfolders.setMaximumHeight(80)
+        self.mfolders.setTextElideMode(Qt.ElideMiddle)
+        self.mfolders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(self.mfolders)
+        row = QHBoxLayout()
+        addm = button("Add folder…")
+        addm.clicked.connect(lambda: self._add_to(self.mfolders, "Choose a movies folder"))
+        rmm = button("Remove")
+        rmm.clicked.connect(lambda: [self.mfolders.takeItem(self.mfolders.row(i)) for i in self.mfolders.selectedItems()])
+        row.addWidget(addm)
+        row.addWidget(rmm)
+        row.addStretch(1)
+        lay.addLayout(row)
 
+        lay = sec("music")
+        self._music_ui(lay)
+        lay = sec("books")
+        self._books_ui(lay)
+        lay = sec("commercials")
+        lay.addWidget(h2("Commercial folders"))
+        self.cfolders = QListWidget()
+        self.cfolders.addItems(self.s.get("commercial_folders", []))
+        self.cfolders.setMaximumHeight(80)
+        self.cfolders.setTextElideMode(Qt.ElideMiddle)
+        self.cfolders.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(self.cfolders)
+        row = QHBoxLayout()
+        addc = button("Add folder…")
+        addc.clicked.connect(lambda: self._add_to(self.cfolders, "Choose a folder of commercials"))
+        rmc = button("Remove")
+        rmc.clicked.connect(lambda: [self.cfolders.takeItem(self.cfolders.row(i)) for i in self.cfolders.selectedItems()])
+        row.addWidget(addc)
+        row.addWidget(rmc)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(hint("Your own commercials (old TV ads, station idents, trailers…), subfolders included. They play "
+                           "on every channel with “Commercial breaks” ticked. After changing these, press "
+                           "“Build all changed”."))
+
+        # ---- System & fixes: shortcuts and Steam, the remote, the home network, maintenance
+        lay = sec("shortcuts")
+        lay.addWidget(h2("Shortcuts"))
+        row = QHBoxLayout()
+        self.menu_label = QLabel("")
+        self.menu_label.setObjectName("dim")
+        self.menu_label.setWordWrap(True)
+        row.addWidget(self.menu_label, 1)
+        self.menu_btn = button("")
+        self.menu_btn.clicked.connect(self._toggle_menu)
+        row.addWidget(self.menu_btn)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        self.desk_label = QLabel("")
+        self.desk_label.setObjectName("dim")
+        self.desk_label.setWordWrap(True)
+        row.addWidget(self.desk_label, 1)
+        self.desk_btn = button("")
+        self.desk_btn.clicked.connect(self._toggle_desktop)
+        row.addWidget(self.desk_btn)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        steam_label = QLabel(f"Steam: adds {paths.APP_NAME} to your Steam library with its own artwork, starting "
+                             "straight in TV mode (great for Big Picture). Close Steam first.")
+        steam_label.setObjectName("dim")
+        steam_label.setWordWrap(True)
+        row.addWidget(steam_label, 1)
+        steam_btn = button("Add to Steam")
+        steam_btn.clicked.connect(self._add_to_steam)
+        row.addWidget(steam_btn)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("When Steam starts it"))
+        self.steam_window = QComboBox()
+        self.steam_window.addItem("Normal window (every remote button works)", "wayland")
+        self.steam_window.addItem("Compatibility window (only if Big Picture shows no picture)", "x11")
+        self.steam_window.setCurrentIndex(max(0, self.steam_window.findData(self.s.get("steam_window", "wayland"))))
+        self.steam_window.setToolTip("The compatibility window can't receive some remote buttons, such as OK.\n"
+                                     "Use Enter on a keyboard instead if you need it.")
+        row.addWidget(self.steam_window, 1)
+        lay.addLayout(row)
+        self._menu_ui()
+
+        lay = sec("network")
         from .network_dialogs import add_network_section, add_remote_section
 
         add_network_section(self, lay)
         add_remote_section(self, lay)
 
-        lay.addWidget(h2("Updates"))
-        row = QHBoxLayout()
-        self.update_label = QLabel(f"Version {updater.version()}" if updater.available()
-                                   else f"This copy of {paths.APP_NAME} can't update itself.")
-        self.update_label.setObjectName("dim")
-        self.update_label.setWordWrap(True)
-        row.addWidget(self.update_label, 1)
-        self.update_btn = button("Check for updates")
-        self.update_btn.setEnabled(updater.available())
-        self.update_btn.clicked.connect(self._check_updates)
-        row.addWidget(self.update_btn)
-        lay.addLayout(row)
-        lay.addWidget(hint(f"Downloads the newest {paths.APP_NAME} and restarts. Your channels, settings and media are kept."))
-
+        lay = sec("maintenance")
         if hasattr(parent, "cleanup"):
             lay.addWidget(h2("Maintenance"))
             row = QHBoxLayout()
@@ -1171,7 +1193,40 @@ class SettingsDialog(QDialog):
             row.addWidget(ra)
             lay.addLayout(row)
 
-        lay.addStretch(1)
+        self._pages: list[QWidget] = []
+
+        def page(keys: list[str]) -> QScrollArea:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            scroll.setObjectName("settingsScroll")
+            scroll.setStyleSheet("QScrollArea#settingsScroll, QWidget#settingsBody { background: transparent; }")
+            scroll.viewport().setAutoFillBackground(False)
+            body = QWidget()
+            body.setObjectName("settingsBody")
+            box = QVBoxLayout(body)
+            box.setContentsMargins(4, 8, 12, 0)
+            for k in keys:
+                box.addWidget(self._sections[k])
+            box.addStretch(1)
+            scroll.setWidget(body)
+            self._pages.append(body)
+            return scroll
+
+        self.tabs = None
+        if paths.XCABLE:                        # the original single page, in its original order
+            outer.addWidget(page(["shortcuts", "tv", "movies", "commercials", "start", "guide", "ondemand", "music",
+                                  "books", "make_room", "online", "ads", "restricted", "picture", "network",
+                                  "updates", "maintenance"]), 1)
+        else:
+            self.tabs = QTabWidget()
+            self.tabs.setObjectName("settingsTabs")
+            self.tabs.addTab(page(["updates", "start", "picture", "make_room", "guide", "ondemand", "online", "ads",
+                                   "restricted"]), "Main")
+            self.tabs.addTab(page(["tv", "movies", "music", "books", "commercials"]), "Libraries")
+            self.tabs.addTab(page(["shortcuts", "network", "maintenance"]), "System && fixes")
+            outer.addWidget(self.tabs, 1)
         row = QHBoxLayout()
         row.addStretch(1)
         cancel = button("Cancel")
@@ -1185,7 +1240,12 @@ class SettingsDialog(QDialog):
 
         screen = QGuiApplication.primaryScreen()
         avail = screen.availableGeometry().height() if screen else 900
-        self.resize(max(680, body.sizeHint().width() + 60), min(body.sizeHint().height() + 140, int(avail * 0.9)))
+        tallest = max(b.sizeHint().height() for b in self._pages)
+        widest = max(b.sizeHint().width() for b in self._pages)
+        self.resize(max(680, widest + 60), min(tallest + 190, int(avail * 0.9)))
+        if self.tabs is not None:               # open on the tab used last time (while the setup window is open)
+            self.tabs.setCurrentIndex(SettingsDialog._last_tab)
+            self.tabs.currentChanged.connect(lambda i: setattr(SettingsDialog, "_last_tab", i))
 
     # ---------------------------------------------------------------- app menu
     def _menu_ui(self) -> None:
@@ -1395,8 +1455,6 @@ class SettingsDialog(QDialog):
             "“Switch to Music”, or tune to the Music channel (your library on shuffle; OK opens Music On Demand). "
             "0 = no channel, still in the BACK menu."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
-        self._books_ui(lay)
-        self._make_room_ui(lay)
 
     def _vacuumtube_ui(self, lay) -> None:
         """Settings → VacuumTube: its channel, where it was found, and Download / Install the Flatpak."""

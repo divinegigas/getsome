@@ -124,7 +124,7 @@ class PairCodeDialog(QDialog):
         big.setAlignment(Qt.AlignCenter)
         big.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(big)
-        lay.addWidget(hint(f"On the other computer: open {paths.APP_NAME} → Settings → Home network → "
+        lay.addWidget(hint(f"On the other computer: open {paths.APP_NAME} → {paths.in_settings('System & fixes → Home network')} → "
                            "“Connect to a head-end…”, pick this computer and type this code. "
                            f"It works for {headend.PAIR_MINUTES} minutes."))
         ts = headend.tailscale()
@@ -211,7 +211,7 @@ class ConnectDialog(QDialog):
         code = self.code.text().replace(" ", "").strip()
         if not host or len(code) != 6 or not code.isdigit():
             QMessageBox.information(self, "Connect", "Pick or type the head-end's address, and type the 6-digit "
-                                    "code it shows (Settings → Home network → Pair a cable box).")
+                                    f"code it shows ({paths.in_settings('System & fixes → Home network')} → Pair a cable box).")
             return
         try:
             conf = cablebox.pair(host, code, int(port) if port else None)

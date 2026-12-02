@@ -79,6 +79,13 @@ QScrollBar:horizontal {{ background: transparent; height: 10px; }}
 QScrollBar::handle:horizontal {{ background: #3a2a7a; border-radius: 4px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QTabWidget::pane {{ border: none; border-top: 1px solid rgba(0,240,255,0.45); top: -1px; background: transparent; }}
+QTabBar::tab {{ background: transparent; color: {DIM}; padding: 8px 22px; margin-right: 4px; font-weight: 700;
+               letter-spacing: 2px; border: 1px solid #2c2357; border-bottom: none;
+               border-top-left-radius: 6px; border-top-right-radius: 6px; }}
+QTabBar::tab:hover {{ color: {INK}; border-color: {CYAN}; }}
+QTabBar::tab:selected {{ color: #ffffff; border: 2px solid {PINK}; border-bottom: none;
+                        background: rgba(255, 43, 214, 0.18); }}
 QSlider::groove:horizontal {{ height: 4px; background: #3a2a7a; }}
 QSlider::handle:horizontal {{ background: {PINK}; width: 14px; margin: -6px 0; border-radius: 7px; }}
 """

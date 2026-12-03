@@ -132,6 +132,15 @@ only after a **release**: tag it (`git tag vYYYY.MM.DD && git push origin vYYYY.
 builds and publishes both AppImages (a git checkout still updates from the branch directly). Commit in logical steps
 with clear, plain messages: they are the "What's new" list the owner sees in Settings → Check for updates.
 
+**Check you can release, first thing in every new thread** (3 Dec: one thread could push branches but its
+tag pushes were refused, 403, and the owner only found out at the end). Push a throwaway tag that doesn't start
+with `v`, so no build starts, then delete it:
+`git tag release-check && git push origin release-check && git push origin :refs/tags/release-check; git tag -d release-check`.
+If it's refused, say so in your **first reply**: the owner makes the release themselves when the work is done,
+either on GitHub (repo → Actions → "AppImages" → "Run workflow", version `vYYYY.MM.DD`; the branch must be
+`claude/cable-tv-gui-review-gdkexf`) or with `cd ~/getsome && git pull && git tag vYYYY.MM.DD && git push origin vYYYY.MM.DD`.
+Never try to get round a refused push.
+
 **Updater and history rewrites** (`updater.py`): Check for updates fetches, and if the local HEAD is an
 ancestor of the remote branch it does `pull --ff-only`. If not (the remote history was rewritten, e.g.
 squashed to remove old personal details), it `reset --hard`s to the remote, expires the reflog and runs

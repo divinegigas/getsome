@@ -132,6 +132,7 @@ class TVWindow(QMainWindow):
         self._np_tick = 0
         self._prefs_for = None
         self.index = 0
+        self.has_tuned = False          # cable box: nothing tuned yet while waiting for the head-end
         self.prev_index: int | None = None
         self.seg: fs42.Segment | None = None
         self.token = 0
@@ -177,23 +178,36 @@ class TVWindow(QMainWindow):
         if not windowed:
             self.setCursor(QCursor(Qt.BlankCursor))
 
-        if not self.channels:
+        # cable box that started without the head-end's line-up (off, or too busy to answer): say so and
+        # keep asking every 10 s, instead of quietly offering only this computer's own channels (VacuumTube,
+        # news). Those can still be tuned meanwhile; once the head-end answers, its channels come back.
+        self.start_channel = start_channel
+        self.waiting_for_headend = self.cable_box and not cablebox.connected()
+        if not self.channels or self.waiting_for_headend:
             self.state.black = True
             if self.cable_box:
                 self.state.message = "NO SIGNAL"
-                self.state.message_sub = "Can't reach the head-end. Is the other computer on and sharing?"
+                self.state.message_sub = "Can't reach the head-end yet - still trying. Is the other computer on and sharing?"
+                self.lineup_timer.setInterval(10_000)
             else:
                 self.state.message = "NO CHANNELS"
                 self.state.message_sub = "Open setup and make a channel first"
             return
 
-        if start_channel is not None:
-            idx = self._index_of(start_channel)
+        QTimer.singleShot(0, lambda: self.tune(self._first_index()))
+        self._start_schedule_keeper()
+        self._start_awake()
+
+    def _first_index(self) -> int:
+        """The channel TV mode opens on: --channel N, else the one watched last (if remembered), else the first."""
+        if self.start_channel is not None:
+            idx = self._index_of(self.start_channel)
         else:
             idx = self._saved_index() if self.settings["remember_last_channel"] else None
-        QTimer.singleShot(0, lambda: self.tune(idx if idx is not None else 0))
-        self._start_schedule_keeper()
-        if self.settings.get("keep_awake", True):
+        return idx if idx is not None else 0
+
+    def _start_awake(self) -> None:
+        if self.settings.get("keep_awake", True) and not self.awake_timer.isActive():
             self.awake.start()
             self.awake_timer.start()
 
@@ -252,6 +266,7 @@ class TVWindow(QMainWindow):
     def tune(self, index: int):
         if not self.channels:
             return
+        self.has_tuned = True
         if self.vod.mode:
             self.vod.leave()                # back to cable (or off the On Demand channel)
         for a in self.audio:
@@ -1415,6 +1430,11 @@ class TVWindow(QMainWindow):
 
         if not cablebox.refresh():
             return
+        reconnected = self.waiting_for_headend
+        if reconnected:
+            self.waiting_for_headend = False
+            self.lineup_timer.setInterval(120_000)
+            _log.info("head-end answered: taking its line-up")
         self.settings.update(cablebox.shared_settings())
         cur = self.channels[self.index].number if self.channels else None
         self.channels, real = self._channel_list()
@@ -1422,6 +1442,13 @@ class TVWindow(QMainWindow):
         self.restricted = {c.number: c for c in model.load() if c.restricted}
         _log.info("head-end line-up changed: %d channels", len(self.channels))
         if not self.channels:
+            return
+        if reconnected and not self.has_tuned and not self.vod.active and not self._audio_active():
+            # still on the NO SIGNAL card (nothing tuned yet): open as TV mode normally would
+            self.state.message = self.state.message_sub = ""
+            self.prev_index = None
+            self.tune(self._first_index())
+            self._start_awake()
             return
         nums = [c.number for c in self.channels]
         self.prev_index = None

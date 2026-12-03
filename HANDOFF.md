@@ -338,6 +338,27 @@ Then the owner said they were already .mp4, so this wasn't the cause; still unkn
 has the words (in the movie folders, ~ and /run/media, /media, /mnt) says OK + listed title / NO + reason
 (incl. hidden dot-folders) / "--" not inside any movie folder. **Waiting on the owner's output.**
 
+**Box came back with only VacuumTube and the news channels (3 Dec, owner report)**: during a long "find the
+real act breaks" rebuild on the head-end, the Bazzite box (news switched on) froze mid-stream; after
+restarting TV mode it had only its own channels (VacuumTube, news). A second box (Fedora, no news) kept playing.
+Cause of the empty line-up: `cablebox.install()` asked the head-end for `info` once (8 s timeout) and on
+failure carried on with an empty line-up and no guide/On Demand/Music/Audiobooks numbers. The "NO SIGNAL" card
+only showed when there were no channels at all, so the box's own local channels hid the problem, and the
+2-minute line-up check was the only way back. `info` also waited behind every other FS42 query on the
+head-end's lock (a busy head-end, with slow queries queued from two boxes, can easily take more than 8 s).
+Fixes: `install()` keeps asking for up to `STARTUP_WAIT` (20 s); `cablebox.connected()`; TV mode that started
+without the head-end shows "NO SIGNAL / can't reach the head-end yet - still trying", checks every 10 s, and when
+the head-end answers takes its line-up and tunes to the remembered channel (`_first_index`; if the owner had
+already tuned to a local channel meanwhile, it stays there with "CHANNEL LINE-UP UPDATED"). Head-end: `info` is
+in `NO_LOCK` (it only reads FS42's in-memory station list, now loaded in `serve` before any thread asks, plus
+our json files). Tested in the sandbox: box started with the head-end off → NO SIGNAL card → head-end started
+→ box on its remembered channel within 10 s; `info` answered in 0.01 s with the lock held; normal start
+unchanged. **Not explained yet: the freeze itself.** Likely candidates: the head-end's drive and processor
+busy with the act-break scan (ffmpeg reads whole episodes from the same external drive that streams), and box
+calls to the head-end run on TV mode's main thread (up to 6 s each), so a slow head-end can stall the picture.
+Waiting on the box's `logs/tv.log` / `tv.log.1` from that session. Possible follow-up: move the box's
+head-end calls off the main thread.
+
 **Boxes stuck on the old line-up after rebuilding (30 Nov, owner report)**: the sharing service restarts
 itself when the channels change (FS42's StationManager is a borg singleton that loads the confs once per
 process), but it restarted every 15 s while confs changed and, after 3 restarts in 2 minutes, set

@@ -29,6 +29,8 @@ from . import paths
 _log = logging.getLogger("getsome.cablebox")
 _conf: dict | None = None
 _info: dict = {}
+_reached = False          # the head-end has answered "info" at least once since TV mode started
+STARTUP_WAIT = 20         # seconds TV mode keeps asking a slow head-end before starting without it
 
 
 class Unreachable(Exception):
@@ -44,6 +46,12 @@ def config() -> dict:
 
 def active() -> bool:
     return _conf is not None
+
+
+def connected() -> bool:
+    """True once the head-end has sent its line-up. False: TV mode started without it (it was off,
+    or too busy to answer in time) and only this computer's own channels are known so far."""
+    return _reached
 
 
 def base() -> str:
@@ -233,11 +241,23 @@ def install() -> bool:
                 return default() if callable(default) else default
         return wrapped
 
-    try:
-        _info = call("info", timeout=8)
-    except Unreachable as e:
-        _log.warning("head-end %s unreachable: %s", conf.get("host"), e)
-        _info = {"channels": [], "restricted": [], "guide_channel": 0, "ondemand_channel": 0, "music_channel": 0, "book_channel": 0}
+    # a head-end that is busy (a long build finding act breaks keeps its drive and processor working
+    # hard) may answer slowly: keep asking for a while before starting with only our own channels
+    global _reached
+    deadline = time.monotonic() + STARTUP_WAIT
+    while True:
+        try:
+            _info = call("info", timeout=8)
+            _reached = True
+            break
+        except Unreachable as e:
+            if time.monotonic() >= deadline:
+                _log.warning("head-end %s unreachable: %s (TV mode keeps trying)", conf.get("host"), e)
+                _info = {"channels": [], "restricted": [], "guide_channel": 0, "ondemand_channel": 0,
+                         "music_channel": 0, "book_channel": 0}
+                break
+            _log.info("head-end not answering yet (%s), asking again", e)
+            time.sleep(2)
 
     fs42.channels = lambda include_hidden=False: [
         fs42.Channel(c["number"], c["name"], c["network_type"], c["hidden"]) for c in _info.get("channels", [])
@@ -302,13 +322,15 @@ def install() -> bool:
 def refresh() -> bool:
     """Ask the head-end for its current line-up again. True if the channels (or what's restricted,
     the guide channel, the PIN) changed since we last asked."""
-    global _info
+    global _info, _reached
     if not active():
         return False
     try:
         new = call("info", timeout=8)
-    except Unreachable:
+    except Unreachable as e:
+        _log.info("line-up check: head-end not answering (%s)", e)
         return False
+    _reached = True
     keys = ("channels", "restricted", "guide_channel", "ondemand_channel", "music_channel", "book_channel",
             "restricted_pin", "relock_minutes")
     changed = any(new.get(k) != _info.get(k) for k in keys)

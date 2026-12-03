@@ -200,7 +200,10 @@ def _calls() -> dict:
     }
 
 
-NO_LOCK = {"ondemand_catalog", "ondemand_show", "ondemand_find", "music_catalog", "book_catalog"}
+# "info" only reads the channel list FS42 loaded at start-up (see serve) and our own json files, so a
+# box starting up never waits behind slow schedule queries (3 Dec: a box restarted during a long build
+# timed out on it and came up with only its own channels)
+NO_LOCK = {"info", "ondemand_catalog", "ondemand_show", "ondemand_find", "music_catalog", "book_catalog"}
 _music_scanning = threading.Lock()
 
 
@@ -499,6 +502,12 @@ def serve(port: int = PORT) -> None:
                 raise
             time.sleep(0.5)
     server.restart = False
+    try:                                  # FS42 loads its channel list once: do it now, before any thread asks
+        from . import fs42
+
+        fs42.channels()
+    except Exception as e:
+        _log.warning("couldn't read the channels: %s", e)
     started_sig = _signature()
     _write_pidfile(_lineup_signature())
     threading.Thread(target=_discovery, args=(server,), name="discovery", daemon=True).start()

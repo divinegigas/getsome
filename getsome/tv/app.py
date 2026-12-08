@@ -98,6 +98,11 @@ class TVWindow(QMainWindow):
             # and follow the head-end's line-up while TV mode is open
             self.lineup_timer = QTimer(self, interval=120_000, timeout=self._refresh_lineup)
             self.lineup_timer.start()
+        else:
+            # the head-end: if sharing is ticked but the service stopped, start it again (checked every 2 min)
+            self.sharing_timer = QTimer(self, interval=120_000, timeout=self._keep_sharing)
+            self.sharing_timer.start()
+            QTimer.singleShot(5000, self._keep_sharing)
         self.renderer.guide = GuideRenderer(self.guide_data)
         self.renderer.guide.preview_enabled = bool(self.settings.get("guide_preview", True))
         self.renderer.guide.preview_image = lambda: self.video.preview_image
@@ -1373,6 +1378,14 @@ class TVWindow(QMainWindow):
         elif action == "fullscreen":
             self.showNormal() if self.isFullScreen() else self.showFullScreen()
         return True
+
+    def _keep_sharing(self) -> None:
+        try:
+            from .. import headend
+
+            headend.keep_running()
+        except Exception as e:
+            _log.debug("sharing check: %s", e)
 
     def _side_ok(self) -> bool:
         """Left / Right side panels: only on the owner's own channels, not on the built-in screens."""

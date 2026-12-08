@@ -672,6 +672,7 @@ def run_setup() -> int:
         from .. import headend
 
         headend.ensure_current()            # a sharing service from before an update gets restarted
+        headend.keep_running()              # ...and one that stopped is started again
     except Exception as e:
         import logging
 

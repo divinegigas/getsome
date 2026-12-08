@@ -216,6 +216,8 @@ def _programme_details(path: str) -> dict:
 
     if time.monotonic() - _roots_cache[0] > 30:
         _roots_cache = (time.monotonic(), _allowed_roots())
+    if path and not os.path.isabs(path):
+        path = str(paths.fs42_work_dir() / path)
     try:
         real = os.path.realpath(path)
     except (OSError, TypeError):
@@ -333,6 +335,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._json({"error": "not found"}, 404)
 
     def _file(self, path: str) -> None:
+        if path and not os.path.isabs(path):     # FS42 keeps some paths relative to its work folder
+            path = str(paths.fs42_work_dir() / path)
         try:
             real = os.path.realpath(path)
         except OSError:
@@ -568,6 +572,18 @@ def serve(port: int = PORT) -> None:
                 raise
             time.sleep(0.5)
     server.restart = False
+
+    def _stopped(signum, _frame):                # so the log says why sharing ended (8 Dec: it just vanished)
+        _log.warning("stopped by signal %s (%s)", signum, signal.Signals(signum).name)
+        pidfile().unlink(missing_ok=True)
+        os._exit(0)
+    import signal
+
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        try:
+            signal.signal(sig, _stopped)
+        except (ValueError, OSError):
+            pass
     try:                                  # FS42 loads its channel list once: do it now, before any thread asks
         from . import fs42
 
@@ -774,10 +790,53 @@ def enable() -> None:
                  f'Exec="{desktop.launcher()}" serve\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n')
     if not running():
         log_file().parent.mkdir(parents=True, exist_ok=True)
+        if _start_detached():
+            return
         out = open(log_file(), "a")           # start-up failures (before logging starts) land here too
         subprocess.Popen(paths.launch_cmd() + ["serve"], cwd=str(Path.home()),
                          stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         out.close()
+
+
+def _start_detached() -> bool:
+    """Start the service as its own little background job of the user's session (systemd-run --user),
+    not as a child of whatever opened it. 8 Dec: started from the setup window or TV mode opened in
+    Steam, it was part of the "game", and quitting cleaned it up with everything else (Steam ends all
+    of a game's processes, even ones in their own session), so the boxes lost the head-end every day
+    when the owner closed TV mode. False when systemd-run isn't there or refuses: then the caller
+    starts it the old way."""
+    import shutil
+    import subprocess
+
+    exe = shutil.which("systemd-run")
+    if not exe:
+        return False
+    keep = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "PATH", "LANG")
+    env = [f"--setenv={k}={v}" for k, v in os.environ.items()
+           if (k in keep or k.startswith("GETSOME_")) and k not in ("GETSOME_FROM_SETUP", "GETSOME_HEADEND_RESTARTS")
+           and "\n" not in v]
+    cmd = [exe, "--user", "--collect", "--quiet", f"--unit={'xcable' if paths.XCABLE else 'neon-cable-42'}-headend-{int(time.time())}",
+           f"--description={paths.APP_NAME} channel sharing", f"--working-directory={Path.home()}",
+           "-p", f"StandardOutput=append:{log_file()}", "-p", f"StandardError=append:{log_file()}",
+           *env, *paths.launch_cmd(), "serve"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as e:
+        _log.info("systemd-run: %s", e)
+        return False
+    if r.returncode != 0:
+        _log.info("systemd-run refused (%s): starting the sharing service the old way", (r.stderr or "").strip()[:200])
+        return False
+    return True
+
+
+def keep_running() -> bool:
+    """Sharing is ticked but the service isn't there (stopped, killed): start it again. True if it did."""
+    if not enabled() or running():
+        return False
+    _log.warning("the sharing service wasn't running: starting it again")
+    enable()
+    return True
 
 
 def disable() -> None:

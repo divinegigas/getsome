@@ -338,6 +338,20 @@ Then the owner said they were already .mp4, so this wasn't the cause; still unkn
 has the words (in the movie folders, ~ and /run/media, /media, /mnt) says OK + listed title / NO + reason
 (incl. hidden dot-folders) / "--" not inside any movie folder. **Waiting on the owner's output.**
 
+**Sharing service vanished when TV mode closed (8 Dec, cause of "both boxes lose the head-end")**: the owner's
+logs: no Wi-Fi drop, no sleep, no OOM, no traceback; headend.log just stopped, and the journal showed TV mode
+(run from Steam) closing at that moment; afterwards no `serve` process. The service had been (re)started from
+the setup window / TV mode opened in Steam (`ensure_current` after the update, "Start sharing again"), and
+Steam ends all of a game's processes when it quits, `start_new_session` or not. Fix: `headend.enable()` starts
+it with `systemd-run --user --collect` (`_start_detached`, a transient user unit `neon-cable-42-headend-<time>`
+/ `xcable-…`, GETSOME_*/XDG_*/PATH passed, stdout/stderr appended to headend.log); falls back to the old
+Popen when systemd-run is missing or refuses. `headend.keep_running()`: setup window start and TV mode on the
+head-end (every 2 min) restart a ticked-but-stopped service. `serve` logs "stopped by signal N" on
+TERM/HUP/INT. Also: `/f/` and `programme_details` accept FS42's work-folder-relative paths (a box asked for
+`catalog/…` and was refused). The Wi-Fi power-saving work above is kept (it was a reasonable guess, not the
+cause). Tested in the sandbox: fallback path, keep_running, signal line, relative path → 206. **Untested:
+systemd-run on the real PC** (the sandbox has no user systemd).
+
 **Left / Right side panels on cable channels (8 Dec, owner request)**: Left = what's on now, Right = the
 channel's next 24 hours; the opposite arrow, BACK or OK goes back to TV. `tv/sidepanel.py` (see-through panel
 down one side, data loaded in a thread, "Looking…" until then; repainted through `animating()`), keys in

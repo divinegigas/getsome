@@ -1,5 +1,4 @@
-# Builds NeonCable42-x86_64.AppImage and XCable-x86_64.AppImage, plus the Android cable-box apps
-# (android.yml), and publishes them all as a GitHub Release, which is where the AppImages'
+# Builds NeonCable42-x86_64.AppImage and XCable-x86_64.AppImage and publishes them as a GitHub Release, which is where the AppImages'
 # "Check for updates" looks.
 #
 # Starts by itself on every push to the main branch (claude/cable-tv-gui-review-gdkexf) and picks the
@@ -110,15 +109,8 @@ jobs:
           path: dist/
           retention-days: 7
 
-  apk:
-    needs: version
-    uses: ./.github/workflows/android.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
-    secrets: inherit
-
   publish:
-    needs: [version, build, apk]
+    needs: [version, build]
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -144,5 +136,4 @@ jobs:
           cat notes.md
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md \
             out/NeonCable42-x86_64.AppImage out/NeonCable42-x86_64.AppImage.sha256 \
-            out/XCable-x86_64.AppImage out/XCable-x86_64.AppImage.sha256 \
-            out/*-Box-*.apk
+            out/XCable-x86_64.AppImage out/XCable-x86_64.AppImage.sha256

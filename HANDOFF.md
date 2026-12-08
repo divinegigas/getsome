@@ -1163,56 +1163,12 @@ mode and in On Demand) but the owner asked **not to ship it for now**. To apply 
 ```
 Side effect to mention when shipping: a real mouse click in TV mode then also counts as OK / BACK.
 
-## Android cable box (26 Nov, first version, untested on a device)
-`android/`: a Kotlin app (no AndroidX, plain Views + one Canvas overlay) that is a **cable box** for the
-PC's sharing service, speaking exactly the desktop box's protocol (headend.py: UDP discovery `NC42?`,
-`/api/pair` with the 6-digit code, `/api/call` info / segment_at / now_and_next / programmes /
-card_for / promo_for / on_this_day / artwork, `/f/<token>/<path>` with Range). **The PC needed no
-changes.** Two product flavors like the desktop editions: `neon` (app.neoncable42.box, ports 4242/4243)
-and `xcable` (app.xcable.box, 4252/4253), own name, icon (drawn by `desktop.make_icon`), palette
-(`Brand.kt`) and fonts (the bundled OFL files in assets/fonts).
-- **Player**: `dev.jdtech.mpv:libmpv:1.0.0` (Maven Central; libmpv for Android, all formats, AC3/DTS).
-  1.1.0 needs compileSdk 37, newer than AGP 8.10.1; 1.0.0 has no end-file reason, so `Player` treats
-  "idle 1.5 s after a file ended, and not stopped on purpose" as a failure.
-- **Files**: `TvActivity` (line-up, tune → static + hiss → `segment_at` → load at the live position with
-  `end=file_end`, timer to `ends_at` → next segment; drift seek once; off-air bars + 1 kHz tone; ADS
-  volume for `content_type == "commercial"`; PIN/lock schedule/silent relock; guide list; menu: audio,
-  subtitles, picture, ads, pair again), `Overlay` (all drawing + touch targets), `Player`, `Tones`
-  (hiss/tone via AudioTrack), `HeadEnd` (+ `Prefs`), `PairActivity`, `Brand`.
-- **Generated clips** (black carriers the desktop paints live) are recognised by the same filename
-  patterns as `ads.kind_of` / `assets_gen.is_generated_upnext`; the phone draws simpler cards (up next
-  with fanart, promo/trivia/spotlight/lineup/on-this-day from `card_for`, BRB/back, channel ID, sponsor).
-- **Controls**: swipe up/down = channel, tap = buttons (CH▲ CH▼ 123 GUIDE MENU LAST) + banner; keys
-  for keyboards / TV remotes / game pads (D-pad, CH±, digits, Enter, Menu/M, Guide/G, Back twice = exit).
-- **Build**: `.github/workflows/android.yml` on every push touching android/ (artifact, 30 days) and
-  from the release workflow (APKs attached to the GitHub Release: NeonCable42-Box-arm64.apk / -arm32,
-  XCable-Box-arm64.apk / -arm32). The sandbox can't reach Google's Maven/SDK (dl.google.com), so
-  Gradle builds only run on GitHub. Local check: compile the Kotlin sources with kotlin-compiler-
-  embeddable 2.2.10 against Robolectric's `android-all` jar (Maven Central) + the libmpv AAR's
-  classes.jar + a stub `BuildConfig`, and run `HeadEnd` against `./getsome.sh serve` with test data
-  (done 26 Nov: discovery, wrong/right code, info, segments, Range, now/next, refusals all passed).
-- **Signing**: `android/signing_key.py` derives the key from the repository secret
-  `ANDROID_KEY_PASSPHRASE` (PBKDF2 → deterministic primes → fixed self-signed cert; same passphrase =
-  same certificate, checked). The owner sets that secret themselves (this sandbox can't reach the Actions
-  secrets API, and a key shouldn't travel through chat). Without it: throwaway key, uninstall to update.
-- **Lag (owner, 26 Nov: "much more lag than Linux to Linux")**: first fixes, unmeasured on a device:
-  mpv `profile=fast` (default scalers are heavy for phone GPUs), `hwdec=mediacodec-copy` directly
-  (plain `mediacodec` needs vo=mediacodec_embed, so each file wasted a failed attempt), the vf is only
-  set when it changes (setting it rebuilt the video chain on every tune), keep-alive HTTP to the PC,
-  MAX_DRIFT 3 → 6 s (fewer catch-up seeks). Menu → INFO shows channel-change time, decoder, dropped
-  frames and buffered seconds: ask the owner for those numbers if it still lags. If the decoder says
-  software, the next step is vo=mediacodec_embed (zero-copy, but subtitles then need another route).
-- **Owner's report (26 Nov)**: 45–60 s of static before a show, guide ~1 min, some channels better than
-  others, some choppy playback. Not reproduced here (PC answers in ms; desktop mpv over a 4 MB/s relay with a
-  15 Mbit/s 1080p file starts in <1 s), so the phone itself is the suspect: exact-frame starts (`start=` is
-  an hr-seek: decode from the keyframe to the second) on formats the phone's video chip can't decode
-  (10-bit HEVC → software). Second round: `hr-seek=no`, keyframe catch-up seeks, MAX_DRIFT 15 s,
-  `vd-lavc-skiploopfilter=all`, `vd-lavc-fast`, `framedrop=decoder+vo`; requests for channels already
-  flicked past are skipped; the banner is asked after the segment; new head-end call **`guide_rows(names,
-  when)`** (titles/times only, no episode NFO reads; the phone falls back to per-channel now_and_next on
-  older PCs and shows the last guide at once). INFO adds "PC answered in".
-- **Not done yet**: the desktop's painted look for ads/cards/up-next, guide music, zoom/sides parity
-  (only normal/zoom/stretch), in-app update check, Android TV launcher banner.
+## Android cable box: removed (8 Dec, owner's decision)
+The owner: "it doesn't work at all", and buffering takes far too long for live cable. `android/`,
+`.github/workflows/android.yml` and the release's APKs were removed; the head-end protocol is unchanged
+(`guide_rows` etc. still answer). Might come back one day as an On Demand-only app: the last version is in
+the git history (the commit before "Remove the Android cable box"). Older notes in this file that mention
+Android are history.
 
 ## Volume sliders (26 Nov)
 TV-mode MENU has two slider rows: **VOLUME** (the TV volume, 0–130, saved as `settings["volume"]`, the

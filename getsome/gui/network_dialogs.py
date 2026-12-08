@@ -188,7 +188,7 @@ class PairCodeDialog(QDialog):
                           + (f"  or  {ts['name']}" if ts["name"] else ""))
             addr.setTextInteractionFlags(Qt.TextSelectableByMouse)
             lay.addWidget(addr)
-            lay.addWidget(hint("To watch away from home, pick the Tailscale address on the cable box or phone (or type "
+            lay.addWidget(hint("To watch away from home, pick the Tailscale address on the cable box (or type "
                                "it), with Tailscale switched on there. It works at home too."))
         ok = button("Done", "primary")
         ok.clicked.connect(self.accept)

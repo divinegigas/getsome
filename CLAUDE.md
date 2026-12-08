@@ -91,6 +91,7 @@ getsome/booklib.py       Audiobooks data: books (folders or .m4b chapters), auth
 getsome/steam.py         running under Steam (Big Picture): env fixes, X11 window, launch log
 getsome/steam_shortcut.py  "Add to Steam" (shortcuts.vdf, binary VDF) + startup artwork safety net; art in steam_art.py
 getsome/headend.py       share channels on the home network (HTTP 4242 + UDP 4243 discovery, pairing, Range files)
+getsome/wifi.py          head-end Wi-Fi power saving: detect + "Keep Wi-Fi awake" (nmcli)
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
 getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py

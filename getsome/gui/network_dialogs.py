@@ -37,7 +37,61 @@ def add_network_section(dlg, lay) -> None:
                                          status.setText("Starting…"), QTimer.singleShot(4000, refresh_share)))
     row.addWidget(restart_btn)
 
+    # ---- the head-end's Wi-Fi (wifi.py): power saving lets boxes lose this computer while it's idle
+    wrow = QHBoxLayout()
+    wifi_label = QLabel("")
+    wifi_label.setObjectName("dim")
+    wifi_label.setWordWrap(True)
+    wrow.addWidget(wifi_label, 1)
+    wifi_btn = button("Keep Wi-Fi awake")
+    wrow.addWidget(wifi_btn)
+    lay.addLayout(wrow)
+    wifi_state: dict = {}
+
+    def refresh_wifi():
+        from .. import wifi
+
+        on = headend.enabled()
+        conn = wifi.active() if on else {}
+        wifi_state.clear()
+        wifi_state.update(conn)
+        show = bool(conn) and conn.get("powersave") == "on"
+        wifi_label.setVisible(show)
+        wifi_btn.setVisible(show)
+        wifi_btn.setEnabled(True)
+        if show:
+            wifi_label.setText("This computer is on Wi-Fi with power saving on. While it's idle the Wi-Fi can "
+                               "doze, and the cable boxes lose it until someone uses this computer. Press "
+                               "“Keep Wi-Fi awake” to fix that for good (may ask for your password; the Wi-Fi "
+                               "reconnects once, for a few seconds).")
+
+    def keep_wifi_awake():
+        import threading
+
+        from .. import wifi
+
+        wifi_btn.setEnabled(False)
+        wifi_label.setText("Switching Wi-Fi power saving off… (enter your password if asked)")
+        result: list = []
+        threading.Thread(target=lambda: result.append(wifi.keep_awake(dict(wifi_state))), daemon=True).start()
+
+        def wait():
+            if not result:
+                QTimer.singleShot(300, wait)
+                return
+            ok, msg = result[0]
+            if ok:
+                QTimer.singleShot(8000, refresh_wifi)     # after the reconnect: hides the row when it took
+            else:
+                wifi_btn.setEnabled(True)
+            QMessageBox.information(dlg, "Keep Wi-Fi awake", msg)
+            wifi_label.setText(msg)
+        QTimer.singleShot(300, wait)
+
+    wifi_btn.clicked.connect(keep_wifi_awake)
+
     def refresh_share():
+        refresh_wifi()
         on = headend.enabled()
         n = len(headend.paired_boxes())
         up = headend.running()

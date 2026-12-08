@@ -278,6 +278,7 @@ class _Handler(BaseHTTPRequestHandler):
             parts = self.path.split("/", 3)
             if len(parts) < 4 or not self._token_ok(parts[2]):
                 return self._json({"error": "not paired"}, 403)
+            self.server.seen(self.client_address[0])
             return self._file(unquote(parts[3]))
         self._json({"error": "not found"}, 404)
 
@@ -295,6 +296,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/api/call":
             if not self._token_ok(self.headers.get("X-NC42-Token")):
                 return self._json({"error": "not paired"}, 403)
+            self.server.seen(self.client_address[0])
             fn = self.server.calls.get(body.get("fn", ""))
             if fn is None:
                 return self._json({"error": "unknown call"}, 400)
@@ -376,6 +378,15 @@ class HeadEnd(ThreadingHTTPServer):
         self._roots: list[str] = []
         self._roots_at = 0.0
         self._last_stream = 0.0
+        self._boxes: dict[str, float] = {}      # address -> last time a paired box asked something
+
+    def seen(self, host: str) -> None:
+        self._boxes[host] = time.time()
+
+    def box_addresses(self) -> list[str]:
+        """Addresses paired boxes used in the last day (home network or Tailscale)."""
+        now = time.time()
+        return [h for h, t in list(self._boxes.items()) if now - t < 86400]
 
     def hello(self) -> dict:
         try:
@@ -419,6 +430,41 @@ def _discovery(server: HeadEnd) -> None:
                 s.sendto(json.dumps(server.hello()).encode(), addr)
             except OSError:
                 pass
+
+
+NUDGE_SECONDS = 20
+
+
+def _gateway() -> str:
+    """The home router's address (the default route), or ""."""
+    try:
+        for line in Path("/proc/net/route").read_text().splitlines()[1:]:
+            f = line.split()
+            if len(f) > 2 and f[1] == "00000000" and f[2] != "00000000":
+                return socket.inet_ntoa(bytes.fromhex(f[2])[::-1])
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def _nudge(server: HeadEnd) -> None:
+    """Send a tiny packet to the router and to the boxes seen lately (port 9, "discard": nothing
+    answers). Wi-Fi power saving lets an idle card doze and miss the boxes' knocks until this
+    computer sends something itself (8 Dec: both boxes lost the head-end until the browser was
+    opened on it). Sending a little every 20 s keeps the card and the network's address tables
+    awake; settings → Home network can also switch power saving off for good (wifi.py)."""
+    targets = [h for h in [_gateway(), *server.box_addresses()] if h]
+    if not targets:
+        return
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for h in targets:
+            try:
+                s.sendto(b"NC42.", (h, 9))
+            except OSError:
+                pass
+    finally:
+        s.close()
 
 
 def _signature() -> str:
@@ -533,9 +579,16 @@ def serve(port: int = PORT) -> None:
         nonlocal started_sig
         awake = None
         last_upkeep = 0.0
+        last_nudge = 0.0
         seen_sig, seen_at = started_sig, time.monotonic()
         while True:
             time.sleep(5)
+            if time.monotonic() - last_nudge >= NUDGE_SECONDS:
+                last_nudge = time.monotonic()
+                try:
+                    _nudge(server)
+                except Exception as e:
+                    _log.debug("nudge: %s", e)
             sig = _signature()
             if sig != seen_sig:                # still changing (a build writes one channel after another)
                 seen_sig, seen_at = sig, time.monotonic()
@@ -567,6 +620,17 @@ def serve(port: int = PORT) -> None:
 
     threading.Thread(target=keeper, name="headend-keeper", daemon=True).start()
     _log.info("sharing channels on port %d", port)
+    try:
+        from . import wifi
+
+        w = wifi.active()
+        if w:
+            _log.info("on Wi-Fi, power saving %s", w["powersave"] or "unknown")
+            if w["powersave"] == "on":
+                _log.info("Wi-Fi power saving is on: boxes may lose this computer while it's idle "
+                             "(Settings → Home network → Keep Wi-Fi awake)")
+    except Exception as e:
+        _log.debug("wifi check: %s", e)
     try:
         server.serve_forever()
     finally:

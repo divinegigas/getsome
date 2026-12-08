@@ -338,6 +338,22 @@ Then the owner said they were already .mp4, so this wasn't the cause; still unkn
 has the words (in the movie folders, ~ and /run/media, /media, /mnt) says OK + listed title / NO + reason
 (incl. hidden dot-folders) / "--" not inside any movie folder. **Waiting on the owner's output.**
 
+**Both boxes lost the head-end at once (8 Dec, owner report)**: head-end PC on and awake, both boxes (one
+paired on the home address, one on Tailscale) disconnected together; restarting the head-end or the boxes
+didn't help, opening the browser on the head-end did. The head-end is on **Wi-Fi**, its network icon showed
+connected but spinning, no wallet/keyring prompt. Reading: Wi-Fi power saving: an idle card dozes and misses
+incoming connections until the PC sends something itself. Fixes: (1) `wifi.py` (nmcli; `iw` when present)
+finds the active Wi-Fi connection and its power saving; Settings → Home network shows "Keep Wi-Fi awake" when
+sharing is on and power saving is on: `nmcli connection modify <uuid> 802-11-wireless.powersave 2`, then
+`device reapply` or `connection up` (polkit may ask for the password; permanent). (2) the sharing service
+nudges every `NUDGE_SECONDS` (20 s): one tiny UDP packet to the router (default route) and to every address a
+paired box used in the last day (port 9, discard), so the card and the network's address tables stay awake
+even before the fix. (3) `headend.log` says at start whether the PC is on Wi-Fi and if power saving is on.
+Tested in the sandbox with a fake nmcli (detection, modify + reapply fallback, row hides afterwards) and a
+real service (nudges reach a paired box's address every ~20 s). **Waiting on the owner: does it stay
+connected after pressing "Keep Wi-Fi awake"?** If not, next suspects: the router's client isolation / DHCP
+lease change (a box could rediscover the head-end by broadcast and update its address).
+
 **Box came back with only VacuumTube and the news channels (3 Dec, owner report)**: during a long "find the
 real act breaks" rebuild on the head-end, the Bazzite box (news switched on) froze mid-stream; after
 restarting TV mode it had only its own channels (VacuumTube, news). A second box (Fedora, no news) kept playing.

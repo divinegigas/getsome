@@ -41,6 +41,7 @@ from .ondemand import OnDemand
 from .vacuumchannel import VacuumChannel
 from .newschannel import NewsChannel, Prefetcher
 from .overlays import OverlayRenderer, OverlayState, load_fonts
+from .sidepanel import SidePanel
 
 _log = logging.getLogger("getsome.tv")
 
@@ -121,6 +122,8 @@ class TVWindow(QMainWindow):
         self.vtube_ready.connect(self.vtube.got)
         self.news = NewsChannel(self)     # 74-76: live news (the online part runs in a separate process)
         self.renderer.news = self.news
+        self.side = SidePanel()          # Left: what's on now, Right: the next 24 hours (tv/sidepanel.py)
+        self.renderer.side = self.side
         self.news_status.connect(self.news.status)
         self.news_pre = Prefetcher(self)  # finds the news streams ahead of time (helper process, no video)
         self.news_pre_timer = QTimer(self, interval=10_000, timeout=self.news_pre.tick)
@@ -259,7 +262,7 @@ class TVWindow(QMainWindow):
             self.news.tick()
         if (self.music_menu.open or self.menu.open or self.exit_menu.open or self.state.animating()
                 or self.state.static_shown > 0.001 or self.vod.animating() or any(a.animating() for a in self.audio)
-                or self.vtube.animating() or self.news.animating()):
+                or self.vtube.animating() or self.news.animating() or self.side.animating()):
             self.video.update()
 
     # ------------------------------------------------------------------ tuning
@@ -305,6 +308,11 @@ class TVWindow(QMainWindow):
         self.state.pin_error = False
         self._tick_relock()
         self._apply_lock()
+        if self.side.mode:                  # a side panel follows the channel (or closes on a built-in one)
+            if self._side_ok():
+                self.side.open(self.side.mode, ch, locked=self.state.locked)
+            else:
+                self.side.close()
         if ch.network_type != VTUBE_TYPE:   # never start TV mode straight into VacuumTube
             self._save_state()
         self._load_now(self.token)
@@ -1254,6 +1262,20 @@ class TVWindow(QMainWindow):
             return
         if self.state.pin_entry is not None and self._pin_key(key, action):
             return True
+        if self.side.mode and not (self.menu.open or self.music_menu.open):
+            if key and KeyMap.digit_for(key) is not None:
+                self.side.close()                   # typing a channel number: back to TV, then it tunes
+            elif action in ("mute", "volume_up", "volume_down", "fullscreen", "menu", "info", "last_channel"):
+                if action in ("menu", "info", "last_channel"):
+                    self.side.close()               # these work as usual
+            else:
+                what = self.side.key(action)
+                if what == "close":
+                    self.side.close()
+                elif what in ("tune+", "tune-"):
+                    self.tune(self.index + (1 if what == "tune+" else -1))
+                self.video.update()
+                return True
         if action in ("back", "quit"):
             if self.vod.active and self.menu.open:
                 self.menu.close()
@@ -1324,6 +1346,10 @@ class TVWindow(QMainWindow):
             self.abk.open_from_promo()
         elif action in ("left", "right") and self.abk.mode == "promo":
             self.abk.promo_move(-1 if action == "left" else 1)
+        elif action in ("left", "right") and self._side_ok() and not self.digits:
+            self.state.banner_fade.hide()
+            self.side.open("info" if action == "left" else "schedule", self.channels[self.index],
+                           locked=self.state.locked)
         elif action == "enter":
             self._commit_digits()
         elif action == "info" and self.channels:
@@ -1347,6 +1373,12 @@ class TVWindow(QMainWindow):
         elif action == "fullscreen":
             self.showNormal() if self.isFullScreen() else self.showFullScreen()
         return True
+
+    def _side_ok(self) -> bool:
+        """Left / Right side panels: only on the owner's own channels, not on the built-in screens."""
+        if not self.channels or self.vod.active or self._audio_active():
+            return False
+        return self.channels[self.index].network_type not in BUILTIN_TYPES
 
     # ------------------------------------------------------------------ line-up
     def _channel_list(self):

@@ -338,6 +338,20 @@ Then the owner said they were already .mp4, so this wasn't the cause; still unkn
 has the words (in the movie folders, ~ and /run/media, /media, /mnt) says OK + listed title / NO + reason
 (incl. hidden dot-folders) / "--" not inside any movie folder. **Waiting on the owner's output.**
 
+**Left / Right side panels on cable channels (8 Dec, owner request)**: Left = what's on now, Right = the
+channel's next 24 hours; the opposite arrow, BACK or OK goes back to TV. `tv/sidepanel.py` (see-through panel
+down one side, data loaded in a thread, "Looking…" until then; repainted through `animating()`), keys in
+`TVWindow._handle` (before BACK; digits close it and tune; mute/volume/fullscreen pass through; menu/info/last
+close it and work as usual), `_side_ok()` = not on built-in screens (guide, On Demand, Music, Audiobooks,
+VacuumTube, news). Info: Up/Down change channel and the panel follows; schedule: Up/Down scroll. A restricted
+channel shows "Restricted channel" only. Data: `programme_info.details(path)`: episode NFO (title, plot, aired,
+runtime, director, credits, actors = this episode's cast; no episode actors → tvshow.nfo cast as "STARRING";
+no plot → the show's), movie NFO, and `tech()` from ffprobe (480i/720p badge from height or width×9/16 and
+field_order, codec, fps, aspect, audio codec/layout/language, tracks, size, bitrate). Head-end call
+`programme_details` (NO_LOCK, only under the channels' roots); an older head-end → `episode_details` fallback.
+Android box: not done (it doesn't use Left/Right for this yet). Tested in the sandbox: demo channels, both
+editions, and a cable box against a head-end (keys open/close/scroll; interlaced MPEG-2 test file → "480i").
+
 **Releases are automatic (8 Dec, owner's choice)**: `.github/workflows/appimage.yml` also runs on every push
 to the main branch (not for `*.md`-only pushes or a last commit with `[no release]`); a `version` job picks the
 next free `vYYYY.MM.DD[.N]` (UTC date) and the build/apk/publish jobs use it. Tags and "Run workflow" still work.

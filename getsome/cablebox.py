@@ -274,6 +274,18 @@ def install() -> bool:
                            ("ON THIS DAY", []))
     ads.episode_details = safe(lambda path: tuple(call("episode_details", path)), ("", ""))
     ads.movie_card = safe(lambda path: call("movie_card", path), dict)
+    from . import programme_info
+
+    def details(path):
+        try:
+            return call("programme_details", path, timeout=30)
+        except Unreachable as e:
+            if "unknown call" not in str(e):
+                _log.info("programme details: %s", e)
+                return {}
+            title, plot = ads.episode_details(path)        # an older head-end: what it can say
+            return {k: v for k, v in (("title", title), ("plot", plot)) if v}
+    programme_info.details = details
     artwork.for_programme = safe(lambda path: call("artwork", path) if path else {}, dict)
     from . import ondemand
 

@@ -218,6 +218,7 @@ class OverlayRenderer:
         self.abk = None              # BookDemand (tv/bookdemand.py)
         self.vtube = None            # VacuumChannel (tv/vacuumchannel.py), channel 1
         self.news = None             # NewsChannel (tv/newschannel.py), 74-76
+        self.side = None             # SidePanel (tv/sidepanel.py): Left / Right on cable channels
 
     def paint(self, p: QPainter, w: int, h: int) -> None:
         s = self.s
@@ -286,6 +287,8 @@ class OverlayRenderer:
             info = s.banner_info or dict(zip(("header", "title", "next"), s.banner_lines))
             draw_hud(p, info, w, h, op)
 
+        if self.side is not None and self.side.mode is not None:
+            self.side.paint(p, w, h)
         if self.menu is not None and self.menu.open:
             self.menu.paint(p, w, h)
         if self.music_menu is not None and self.music_menu.open:

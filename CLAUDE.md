@@ -96,6 +96,7 @@ getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ad
 getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py
 getsome/ads.py           commercial pool: invented ads, IDs, show promos, own folder; per-channel links
+getsome/programme_info.py  what's on now for TV mode's Left panel: episode/movie NFO (plot, cast…) + ffprobe (480i, codecs); tv/sidepanel.py draws Left/Right
 getsome/schedule_pdf.py  a day's schedule per channel as a PDF (QPdfWriter; GUI: gui/schedule_dialog.py, "Print schedule…")
 getsome/updater.py       Settings > Check for updates: git pull + restart, or (AppImage) newest GitHub Release, sha256, swap, restart
 getsome/media_index.py   TV/movie NFO parsing, scans, link folders

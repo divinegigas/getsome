@@ -189,6 +189,7 @@ def _calls() -> dict:
         "episode_details": lambda path: list(ads.episode_details(path)),
         "artwork": artwork.for_programme,
         "movie_card": ads.movie_card,
+        "programme_details": _programme_details,
         # On Demand (no FS42 involved, so these don't wait for the schedule lock)
         "ondemand_catalog": lambda: ondemand.catalog(),
         "ondemand_show": lambda folder: ondemand.show_detail(folder),
@@ -203,7 +204,26 @@ def _calls() -> dict:
 # "info" only reads the channel list FS42 loaded at start-up (see serve) and our own json files, so a
 # box starting up never waits behind slow schedule queries (3 Dec: a box restarted during a long build
 # timed out on it and came up with only its own channels)
-NO_LOCK = {"info", "ondemand_catalog", "ondemand_show", "ondemand_find", "music_catalog", "book_catalog"}
+NO_LOCK = {"info", "ondemand_catalog", "ondemand_show", "ondemand_find", "music_catalog", "book_catalog",
+           "programme_details"}
+_roots_cache: tuple[float, list[str]] = (0.0, [])
+
+
+def _programme_details(path: str) -> dict:
+    """TV mode's info panel (programme_info.details): only for files the channels use."""
+    global _roots_cache
+    from . import programme_info
+
+    if time.monotonic() - _roots_cache[0] > 30:
+        _roots_cache = (time.monotonic(), _allowed_roots())
+    try:
+        real = os.path.realpath(path)
+    except (OSError, TypeError):
+        return {}
+    if not any(real.startswith(r) for r in _roots_cache[1]):
+        _log.warning("refused details outside the channels: %s", path)
+        return {}
+    return programme_info.details(path)
 _music_scanning = threading.Lock()
 
 

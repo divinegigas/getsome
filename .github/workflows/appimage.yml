@@ -2,14 +2,19 @@
 # (android.yml), and publishes them all as a GitHub Release, which is where the AppImages'
 # "Check for updates" looks.
 #
-# Start it by pushing a tag (git tag v2026.11.24 && git push origin v2026.11.24), or from the Actions tab
-# ("Run workflow", give a version like v2026.11.24). The release notes are the commit messages since the
+# Starts by itself on every push to the main branch (claude/cable-tv-gui-review-gdkexf) and picks the
+# version: today's date, vYYYY.MM.DD, or vYYYY.MM.DD.2, .3... when today already has one (owner's choice,
+# 8 Dec: Claude sessions can't push tags, and releasing by hand every time was tedious). Pushes that only
+# change notes (*.md) don't release; neither does a push whose last commit message has "[no release]".
+# Still works by pushing a tag, or from the Actions tab ("Run workflow"). The release notes are the commit messages since the
 # previous release: they are the "What's new" list the owner sees.
 name: AppImages
 
 on:
   push:
     tags: ["v*"]
+    branches: ["claude/cable-tv-gui-review-gdkexf"]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
     inputs:
       version:
@@ -24,11 +29,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    if: ${{ !contains(github.event.head_commit.message, '[no release]') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT" ]; then v="$INPUT"
+          else                                   # branch push: the next free version for today
+            git fetch -q --tags
+            base="v$(date -u +%Y.%m.%d)"; v="$base"; n=2
+            while git rev-parse -q --verify "refs/tags/$v" >/dev/null; do v="$base.$n"; n=$((n+1)); done
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Release $v"
+
   build:
+    needs: version
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,17 +111,18 @@ jobs:
           retention-days: 7
 
   apk:
+    needs: version
     uses: ./.github/workflows/android.yml
     with:
-      version: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
   publish:
-    needs: [build, apk]
+    needs: [version, build, apk]
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:

@@ -338,6 +338,10 @@ Then the owner said they were already .mp4, so this wasn't the cause; still unkn
 has the words (in the movie folders, ~ and /run/media, /media, /mnt) says OK + listed title / NO + reason
 (incl. hidden dot-folders) / "--" not inside any movie folder. **Waiting on the owner's output.**
 
+**Releases are automatic (8 Dec, owner's choice)**: `.github/workflows/appimage.yml` also runs on every push
+to the main branch (not for `*.md`-only pushes or a last commit with `[no release]`); a `version` job picks the
+next free `vYYYY.MM.DD[.N]` (UTC date) and the build/apk/publish jobs use it. Tags and "Run workflow" still work.
+
 **Both boxes lost the head-end at once (8 Dec, owner report)**: head-end PC on and awake, both boxes (one
 paired on the home address, one on Tailscale) disconnected together; restarting the head-end or the boxes
 didn't help, opening the browser on the head-end did. The head-end is on **Wi-Fi**, its network icon showed

@@ -1488,6 +1488,8 @@ class TVWindow(QMainWindow):
 
     def retro_returned(self, back_to_cable: bool = False) -> None:
         """RetroDECK closed: our window to the front again, and (normally) back to the channel before."""
+        if self.isMinimized():
+            self.hide()                     # Wayland: a minimised window can't bring itself back; a re-shown one can
         if self.windowed:
             self.showNormal()
         else:

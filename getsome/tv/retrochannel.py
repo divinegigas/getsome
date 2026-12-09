@@ -206,7 +206,7 @@ class RetroChannel:
         elif self.mode == "setup":
             self.open(first_run=True)
         elif self.mode == "running":
-            self.tv.showMinimized()
+            self.tv.hide()
         return True
 
     # ------------------------------------------------------------------ first time: the drive
@@ -355,8 +355,11 @@ class RetroChannel:
         self.tv.hiss.stop()
         self.tv.video.stop()
         # out of the way (first run: its set-up pop-ups mustn't open behind our full screen; always: a full-screen
-        # window left behind it costs the graphics card, and games then run slowly)
-        self.tv.showMinimized()
+        # window left behind it costs the graphics card, and games then run slowly). Hidden, not minimised: on
+        # Wayland a program can't un-minimise its own window, so it stayed in the taskbar after RetroDECK closed
+        # (owner, 9 Dec: "leaves you on the desktop with audio from the cable playing"). A hidden window comes
+        # back with show(), as a new window. TV mode carries on underneath (timers keep running).
+        self.tv.hide()
         self._set("starting", "LOADING", [f"Opening {rd.NAME}…"], "Its picture takes over in a moment")
 
     def _ended(self, rc: int) -> None:

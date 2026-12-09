@@ -828,6 +828,12 @@ it. KDE Plasma only; with no kscreen-doctor nothing changes. Settings → RetroD
 (`retrodeck_game_screen`, on by default). Tested against a fake kscreen-doctor serving the owner's modes;
 the real TV's re-sync (a second or two of black each way) is the owner's to check.
 
+**Window, second test (9 Dec):** quitting RetroDECK left the owner on the desktop with the cable's sound playing:
+TV mode had minimised itself, and on Wayland a program can't un-minimise its own window (showFullScreen() and
+activateWindow() do nothing to a minimised window). Now TV mode `hide()`s itself while RetroDECK is open (the timers
+and the process watch keep running) and `retro_returned()` shows it again (a re-shown window is a new toplevel,
+which KWin maps and focuses); a minimised one is hidden first. VacuumTube never minimised, so it was fine.
+
 **Controls:** while RetroDECK runs, TV mode ignores game controllers entirely (Select is a game button there,
 unlike VacuumTube where Select closes it). Quitting RetroDECK from its own menu returns to the cable.
 

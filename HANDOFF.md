@@ -814,7 +814,13 @@ install card shows downloaded MB (from /proc/net/dev) and elapsed time every sec
 prints almost nothing while downloading; TV mode is now always minimised while RetroDECK runs and stops redrawing.
 **Open:** games/menus ran very slowly (owner suspects refresh rate; on a GTX 950 the nouveau driver, which can't
 raise the card's clocks, is the first suspect) and everything looked zoomed in (the desktop is scaled up so menus
-read from the sofa). Waiting on the owner's GPU/display check (driver, session type, scale, refresh rate).
+read from the sofa). **Found (owner's GPU check, 9 Dec):** not the driver (proprietary NVIDIA 580xx from RPM Fusion,
+loaded; Maxwell's last series). KDE Plasma on Wayland, the TV driven at **3840x2160 @ 30 Hz with scale 2.6**.
+30 Hz is the slowness: RetroArch syncs to the display, so 60 Hz games run at half speed (the "vsync bug" the owner
+knew). The zoom: RetroDECK runs under XWayland, which KDE gives a 1477x831 screen and stretches 2.6x.
+Recommended to the owner: 1920x1080 @ 60 Hz, scale 100% (KDE Display settings), which fixes both; TV mode is
+designed at 1080 anyway. Not done in code: switching the display mode around RetroDECK (kscreen-doctor) is possible
+if the owner wants to keep 4K for the desktop.
 
 **Controls:** while RetroDECK runs, TV mode ignores game controllers entirely (Select is a game button there,
 unlike VacuumTube where Select closes it). Quitting RetroDECK from its own menu returns to the cable.

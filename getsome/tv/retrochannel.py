@@ -45,6 +45,8 @@ HOME = "__home__"                  # the drive list's "this computer's own drive
 
 
 class RetroChannel:
+    WORDS = ("RETRO", "DECK")              # the neon name on the card (tv/steamchannel.py has its own)
+    SCREEN_KEY = "retrodeck_game_screen"   # the setting for 1080p 60 Hz while it's open (getsome/display.py)
     def __init__(self, tv):
         self.tv = tv
         self.mode: str | None = None
@@ -61,6 +63,8 @@ class RetroChannel:
         self.rows: list[dict] = []           # the drive list
         self.sel = 0
         self.chosen: dict = {}
+        self._ready = tv.retro_ready         # results from the worker threads (a Qt signal: back on the GUI thread)
+        self._returned = tv.retro_returned   # the app closed: TV mode to the front
 
     # ------------------------------------------------------------------ state
     @property
@@ -103,7 +107,7 @@ class RetroChannel:
                     _log.exception("%s: %s", kind, e)
                 res = e
             self._busy = False
-            self.tv.retro_ready.emit((kind, res))
+            self._ready.emit((kind, res))
         threading.Thread(target=run, name=f"retrodeck-{kind}", daemon=True).start()
 
     def start(self, again: bool = False) -> None:
@@ -149,7 +153,7 @@ class RetroChannel:
         """The TV to 1080p 60 Hz, unscaled, while RetroDECK is open (getsome/display.py), if Settings says so."""
         from .. import display, settings
 
-        if not settings.load().get("retrodeck_game_screen", True):
+        if not settings.load().get(self.SCREEN_KEY, True):
             return
         try:
             self.switched = display.for_games()
@@ -287,7 +291,10 @@ class RetroChannel:
                     self.progress = int(what.rsplit(" ", 1)[-1].rstrip("%")) / 100
                 except ValueError:
                     pass
-        self._work("install", lambda: rd.install(step))
+        self._work("install", lambda: self._do_install(step))
+
+    def _do_install(self, step) -> None:
+        rd.install(step)
 
     def _install_lines(self) -> None:
         """Proof that it's working: what this computer has downloaded since the install started, and for how
@@ -386,13 +393,13 @@ class RetroChannel:
                 _log.warning("remembering the games drive: %s", e)
         if rc != 0 and ran < QUICK_FAIL and rc not in (-15, 143, 2):
             _log.warning("%s didn't start:\n%s", rd.NAME, rd.log_tail())
-            self.tv.retro_returned()
+            self._returned()
             self._set("error", "GAME OVER", [f"{rd.NAME} closed as it started.",
                                              f"Details: {rd.log_path().name} in the logs folder."],
                       "OK  Try again      ▲▼  keep surfing")
             return
         self.mode = None
-        self.tv.retro_returned(back_to_cable=True)
+        self._returned(back_to_cable=True)
 
     # ------------------------------------------------------------------ drawing
     def paint(self, p: QPainter, w: int, h: int) -> None:
@@ -408,10 +415,10 @@ class RetroChannel:
             p.restore()
             return
         glow = 0.3 if self.mode in ("offline", "error", "nodrive") else 1.0
-        _joystick(p, w * 0.25, h * 0.52, h * 0.5, t, glow)
+        self._art(p, w * 0.25, h * 0.52, h * 0.5, t, glow)
         x, top = w * 0.43, h * 0.12
-        draw_neon(p, "RETRO", "numbers", int(118 * u), PINK, x, top, "tl", flicker=True)
-        draw_neon(p, "DECK", "numbers", int(118 * u), CYAN, x + 8 * u, top + 128 * u, "tl")
+        draw_neon(p, self.WORDS[0], "numbers", int(118 * u), PINK, x, top, "tl", flicker=True)
+        draw_neon(p, self.WORDS[1], "numbers", int(118 * u), CYAN, x + 8 * u, top + 128 * u, "tl")
         y = top + 290 * u
         bad = self.mode in ("offline", "error", "nodrive")
         title = self.title
@@ -445,6 +452,9 @@ class RetroChannel:
             p.setPen(QColor(0, 240, 255, 200))
             p.drawText(QPointF(x + 6 * u, h * 0.86), self.hint)
         p.restore()
+
+    def _art(self, p: QPainter, cx: float, cy: float, size: float, t: float, glow: float) -> None:
+        _joystick(p, cx, cy, size, t, glow)
 
     def _paint_drives(self, p: QPainter, w: int, h: int, u: float, t: float) -> None:
         x = w * 0.12

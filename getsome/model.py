@@ -307,7 +307,8 @@ def builtin_numbers() -> set[int]:
     s = settings.load()
     keys = ("guide_channel", "ondemand_channel", "music_channel", "book_channel") + (() if paths.XCABLE
                                                                                      else ("vacuumtube_channel",
-                                                                                           "retrodeck_channel"))
+                                                                                           "retrodeck_channel",
+                                                                                           "steam_channel"))
     return {int(s.get(k) or 0) for k in keys} - {0}
 
 
@@ -318,8 +319,8 @@ def builtin_name(n: int) -> str:
     s = settings.load()
     for key, name in (("guide_channel", "the TV guide"), ("ondemand_channel", "On Demand"), ("music_channel", "Music"),
                       ("book_channel", "Audiobooks"), ("vacuumtube_channel", "VacuumTube"),
-                      ("retrodeck_channel", "RetroDECK")):
-        if key in ("vacuumtube_channel", "retrodeck_channel") and paths.XCABLE:
+                      ("retrodeck_channel", "RetroDECK"), ("steam_channel", "Steam")):
+        if key in ("vacuumtube_channel", "retrodeck_channel", "steam_channel") and paths.XCABLE:
             continue
         if n and int(s.get(key) or 0) == n:
             return name

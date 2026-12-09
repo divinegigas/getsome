@@ -39,6 +39,7 @@ from .bookdemand import BookDemand
 from .musicdemand import MusicDemand
 from .ondemand import OnDemand
 from .retrochannel import RetroChannel
+from .steamchannel import SteamChannel
 from .vacuumchannel import VacuumChannel
 from .newschannel import NewsChannel, Prefetcher
 from .overlays import OverlayRenderer, OverlayState, load_fonts
@@ -57,8 +58,9 @@ MUSIC_TYPE = "getsome_music"          # the Music channel (tv/musicdemand.py)
 BOOK_TYPE = "getsome_books"           # the Audiobooks channel (tv/bookdemand.py)
 VTUBE_TYPE = "getsome_vacuumtube"     # channel 1: opens VacuumTube (tv/vacuumchannel.py)
 RETRO_TYPE = "getsome_retrodeck"     # 98: opens RetroDECK (tv/retrochannel.py, getsome/retrodeck.py)
+STEAM_TYPE = "getsome_steam"         # 97: opens Steam in Big Picture (tv/steamchannel.py, getsome/steamapp.py)
 NEWS_TYPE = "getsome_news"            # 74-76: live news from the internet (tv/newschannel.py, getsome/newsfeed.py)
-BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, RETRO_TYPE, NEWS_TYPE)
+BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, RETRO_TYPE, STEAM_TYPE, NEWS_TYPE)
 CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until this much is left
 
 
@@ -68,6 +70,7 @@ from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 class TVWindow(QMainWindow):
     vtube_ready = Signal(object)        # a VacuumTube download / install finished (from its thread)
     retro_ready = Signal(object)        # (kind, result) from a RetroDECK worker thread (install, drives, mount)
+    steam_ready = Signal(object)        # (kind, result) from a Steam worker thread (install)
     news_status = Signal(object)        # (generation, status line) from a news channel's helper process
 
     def __init__(self, windowed: bool = False, start_channel: int | None = None):
@@ -131,6 +134,10 @@ class TVWindow(QMainWindow):
         self.retro = RetroChannel(self)   # 98: RetroDECK
         self.renderer.retro = self.retro
         self.retro_ready.connect(self.retro.got)
+        self.steam = SteamChannel(self)   # 97: Steam
+        self.renderer.steam = self.steam
+        self.steam_ready.connect(self.steam.got)
+        self.apps = (self.retro, self.steam)   # the game channels: same handling (tv/retrochannel.py)
         self.news = NewsChannel(self)     # 74-76: live news (the online part runs in a separate process)
         self.renderer.news = self.news
         self.side = SidePanel()          # Left: what's on now, Right: the next 24 hours (tv/sidepanel.py)
@@ -269,13 +276,14 @@ class TVWindow(QMainWindow):
                     pass
         if self.vtube.active:
             self.vtube.tick()
-        if self.retro.active:
-            self.retro.tick()
+        for a in self.apps:
+            if a.active:
+                a.tick()
         if self.news.active:
             self.news.tick()
         if (self.music_menu.open or self.menu.open or self.exit_menu.open or self.state.animating()
                 or self.state.static_shown > 0.001 or self.vod.animating() or any(a.animating() for a in self.audio)
-                or self.vtube.animating() or self.retro.animating() or self.news.animating() or self.side.animating()):
+                or self.vtube.animating() or any(a.animating() for a in self.apps) or self.news.animating() or self.side.animating()):
             self.video.update()
 
     # ------------------------------------------------------------------ tuning
@@ -290,8 +298,9 @@ class TVWindow(QMainWindow):
                 a.leave()                   # ...or off Music / Audiobooks
         if self.vtube.active:
             self.vtube.leave()              # ...or off channel 1 (closes VacuumTube if it's open)
-        if self.retro.active:
-            self.retro.leave()              # ...or off 98 (closes RetroDECK if it's open)
+        for a in self.apps:
+            if a.active:
+                a.leave()                   # ...or off 98 / 97 (98 closes RetroDECK if it's open)
         if self.news.active:
             self.news.leave()               # ...or off a news channel (stops its helper: nothing more goes online)
         index %= len(self.channels)
@@ -328,7 +337,7 @@ class TVWindow(QMainWindow):
                 self.side.open(self.side.mode, ch, locked=self.state.locked)
             else:
                 self.side.close()
-        if ch.network_type not in (VTUBE_TYPE, RETRO_TYPE):   # never start TV mode straight into an app
+        if ch.network_type not in (VTUBE_TYPE, RETRO_TYPE, STEAM_TYPE):   # never start TV mode straight into an app
             self._save_state()
         self._load_now(self.token)
 
@@ -381,6 +390,13 @@ class TVWindow(QMainWindow):
             self.seg = None
             self.video.stop()
             self.retro.start()
+            self._finish_tuning(token)
+            return
+
+        if ch.network_type == STEAM_TYPE:
+            self.seg = None
+            self.video.stop()
+            self.steam.start()
             self._finish_tuning(token)
             return
 
@@ -1252,8 +1268,8 @@ class TVWindow(QMainWindow):
             if "guide" in actions:      # Select / View: close VacuumTube, back to the cable
                 self.vtube.close_app()
             return
-        if self.retro.running:          # the controllers are RetroDECK's (Select is a game button there)...
-            self._hold_to_quit()        # ...except holding Select + Start: close the game / RetroDECK
+        if any(a.running for a in self.apps):   # the controllers are the game's (Select is a game button)...
+            self._hold_to_quit()        # ...except holding Select + Start: close the game / RetroDECK / Steam
             return
         if not actions or not self.isActiveWindow():
             return                      # drained either way; only act while we're in front
@@ -1265,7 +1281,8 @@ class TVWindow(QMainWindow):
 
     def _hold_to_quit(self) -> None:
         """Select + Start held for Settings → RetroDECK's seconds (6 by default; 0 = off): close the game that's
-        running (back to RetroDECK's menu), or in the menu RetroDECK itself (back to the cable). Once per hold."""
+        running (back to RetroDECK's menu), or in the menu RetroDECK itself (back to the cable); on 97 quit Steam.
+        Once per hold."""
         from .gamepad import BTN_SELECT, BTN_START
 
         secs = float(self.settings.get("retrodeck_quit_hold", 6) or 0)
@@ -1274,7 +1291,9 @@ class TVWindow(QMainWindow):
             self._quit_fired = False
         elif secs and held >= secs and not self._quit_fired:
             self._quit_fired = True
-            self.retro.close_game()
+            for a in self.apps:
+                if a.running:
+                    a.close_game()
 
     def _duplicate(self, action: str | None, source: str) -> bool:
         """Steam Input can turn one controller press into a key press *and* a (virtual) controller
@@ -1368,6 +1387,9 @@ class TVWindow(QMainWindow):
         if self.retro.active and self.retro.key(action):
             self.video.update()
             return True
+        if self.steam.active and self.steam.key(action):
+            self.video.update()
+            return True
         if self.news.active and self.news.key(action):
             self.video.update()
             return True
@@ -1459,6 +1481,9 @@ class TVWindow(QMainWindow):
         rt = 0 if paths.XCABLE else int(self.settings.get("retrodeck_channel") or 0)
         if rt and all(c.number != rt for c in chans):
             chans.append(fs42.Channel(rt, "RetroDECK", RETRO_TYPE))
+        st = 0 if paths.XCABLE else int(self.settings.get("steam_channel") or 0)
+        if st and all(c.number != st for c in chans):
+            chans.append(fs42.Channel(st, "Steam", STEAM_TYPE))
         from .. import newsfeed
 
         self.news_feeds = {}
@@ -1502,8 +1527,14 @@ class TVWindow(QMainWindow):
         else:
             self.video.update()
 
+    def steam_returned(self, back_to_cable: bool = False) -> None:
+        self._app_returned(self.steam, STEAM_TYPE, back_to_cable)
+
     def retro_returned(self, back_to_cable: bool = False) -> None:
-        """RetroDECK closed: our window to the front again, and (normally) back to the channel before."""
+        self._app_returned(self.retro, RETRO_TYPE, back_to_cable)
+
+    def _app_returned(self, app, kind: str, back_to_cable: bool = False) -> None:
+        """RetroDECK or Steam closed: our window to the front again, and (normally) back to the channel before."""
         if self.isMinimized():
             self.hide()                     # Wayland: a minimised window can't bring itself back; a re-shown one can
         if self.windowed:
@@ -1513,10 +1544,10 @@ class TVWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
         idx = self._cable_index()
-        if back_to_cable and self.channels[idx].network_type != RETRO_TYPE:
+        if back_to_cable and self.channels[idx].network_type != kind:
             self.tune(idx)
         elif back_to_cable:
-            self.retro.start(again=True)
+            app.start(again=True)
         else:
             self.video.update()
 
@@ -1524,7 +1555,7 @@ class TVWindow(QMainWindow):
         """The channel to go back to from On Demand: the one you switched from (never the On Demand
         channel itself; then the one before it, or the first real channel)."""
         idx = self.index
-        away = (ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, RETRO_TYPE)
+        away = (ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, RETRO_TYPE, STEAM_TYPE)
         if self.channels and self.channels[idx].network_type in away:
             prev = self.prev_index
             if prev is not None and prev < len(self.channels) and self.channels[prev].network_type not in away:
@@ -1818,6 +1849,7 @@ class TVWindow(QMainWindow):
         self._closing = True
         self.vtube.leave()
         self.retro.leave()
+        self.steam.leave()
         self.news.leave()
         self.news_pre_timer.stop()
         self.news_pre.stop()

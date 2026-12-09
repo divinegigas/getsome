@@ -260,7 +260,8 @@ class MainWindow(QMainWindow):
 
         s = settings.load()
         mine = {c.number for c in model.load()}
-        keys = ((() if paths.XCABLE else (("retrodeck_channel", "RetroDECK"), ("vacuumtube_channel", "VacuumTube")))
+        keys = ((() if paths.XCABLE else (("retrodeck_channel", "RetroDECK"), ("steam_channel", "Steam"),
+                                         ("vacuumtube_channel", "VacuumTube")))
                 + (("book_channel", "Audiobooks"), ("music_channel", "Music"), ("ondemand_channel", "On Demand"),
                    ("guide_channel", "TV guide")))
         bits = [f"{int(s.get(k) or 0)} {name}" for k, name in keys

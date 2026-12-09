@@ -283,8 +283,8 @@ def log_tail(lines: int = 6) -> str:
 
 # --------------------------------------------------------------------------- getting it
 
-def install(progress=None) -> None:
-    """RetroDECK from Flathub, for this user only (no password). progress(text) gets each step and, while
+def install(progress=None, app_id: str = FLATPAK_ID, name: str = NAME) -> None:
+    """An app from Flathub (RetroDECK; Steam for channel 97), for this user only (no password). progress(text) gets each step and, while
     downloading, the percentage Flatpak reports."""
     fp = flatpak_bin()
     if not fp:
@@ -301,7 +301,7 @@ def install(progress=None) -> None:
         raise VTError(f"Flatpak: {msg[-1] if msg else 'failed'}")
     if progress:
         progress("Installing from Flathub")
-    proc = subprocess.Popen([fp, "install", "--user", "--noninteractive", "-y", "flathub", FLATPAK_ID],
+    proc = subprocess.Popen([fp, "install", "--user", "--noninteractive", "-y", "flathub", app_id],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
                             stdin=subprocess.DEVNULL, bufsize=1)
     tail: list[str] = []
@@ -322,6 +322,6 @@ def install(progress=None) -> None:
         buf += ch
     rc = proc.wait()
     if rc != 0:
-        _log.warning("flatpak install %s:\n%s", FLATPAK_ID, "\n".join(tail))
+        _log.warning("flatpak install %s:\n%s", app_id, "\n".join(tail))
         raise VTError(f"Flatpak: {tail[-1] if tail else 'failed'}")
-    _log.info("%s installed", NAME)
+    _log.info("%s installed", name)

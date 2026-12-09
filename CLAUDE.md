@@ -16,9 +16,10 @@ scheduling and playback engine and adding a proper GUI and polish.
   2 Dec): the news channels** (74 Al Jazeera, 75 BBC World Service radio, 76 Global/CBC News, plus the owner's own live
   channels on the rest of 70–79: any pasted link, named by the owner; off until ticked in Settings; not in XCable).
   Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to TV mode. **Third (owner, 9 Dec):
-  channel 98 installs RetroDECK** from Flathub when the owner presses OK (playing is offline). Nothing else goes online (apart from Check for updates).
+  channel 98 installs RetroDECK** from Flathub when the owner presses OK (playing is offline), **and channel 97 opens
+  Steam** in Big Picture (installs the Flathub Flatpak if there's no Steam). Nothing else goes online (apart from Check for updates).
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
-- **Channel line-up:** 1 VacuumTube (not in XCable), 98 RetroDECK (not in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
+- **Channel line-up:** 1 VacuumTube, 97 Steam, 98 RetroDECK (none of them in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
   5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels, 70–73 and 77–79 the owner's own live channels (when on).
 - **Audiobooks:** the audiobook library (Settings → Audiobooks), place kept per book, chapters, speed, sleep timer;
   the cover art on screen (never a visualizer, owner's choice). Built on Music On Demand's screens (`BookDemand(MusicDemand)`).
@@ -93,6 +94,7 @@ getsome/wifi.py          head-end Wi-Fi power saving: detect + "Keep Wi-Fi awake
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
 getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
 getsome/retrodeck.py     channel 98: RetroDECK (Flatpak) install / launch / its games folder; TV side tv/retrochannel.py
+getsome/steamapp.py      channel 97: Steam (installed app or Flatpak): Big Picture, is-it-open, shutdown; TV side tv/steamchannel.py
 getsome/display.py       the TV to 1080p 60 Hz unscaled while RetroDECK is open, and back (KDE kscreen-doctor)
 getsome/drives.py        drives: list (lsblk), mount without a password (udisksctl), remembered drives mounted at start
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py

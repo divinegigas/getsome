@@ -873,6 +873,20 @@ Because btrfs keeps the old PC's user number on every file, `retrodeck.writable(
 saves/, states/): if this PC's user can't write there, the set-up card warns and Settings → RetroDECK shows a
 one-time `sudo chown -R $USER: "<folder>"` fix. (Both PCs' first users are normally user 1000, so likely fine.)
 
+## Steam (channel 97) (9 Dec, owner's request)
+Neon only (0 in XCable). `getsome/steamapp.py`: uses the installed `steam` (RPM Fusion) first, else the Flathub
+Flatpak `com.valvesoftware.Steam`; if neither, OK installs the Flatpak for the user (`retrodeck.install()` now takes
+any app id). Launch: `-gamepadui` (Big Picture), or `steam://open/bigpicture` when Steam is already running.
+`tv/steamchannel.py` subclasses channel 98's `RetroChannel` (card, install + download counter, `display.for_games()`
+with its own `steam_game_screen` setting, TV mode hidden while it's open, `_app_returned()`); hooks added to
+RetroChannel for that: `WORDS`, `SCREEN_KEY`, `_art()`, `_do_install()`, `_ready` / `_returned`.
+**Steam doesn't end when Big Picture closes**, and `steam -gamepadui` hands over to a running Steam and exits at once,
+so "open" = any `steam` / `steamwebhelper` process of the user (checked once a second); back to the cable when
+none is left for 3 s (after a 20 s start grace: its first start updates itself). Ways back: Big Picture's
+Power → Exit Steam, or hold Select + Start (`steam -shutdown`). "Exit Big Picture" leaves Steam's desktop window
+(TV mode stays hidden until Steam quits: known, told to the owner). Surfing away / TV mode closing leaves Steam
+running. Original neon controller art (no Steam logo). Tested with a stand-in Steam only.
+
 ## News channels (74–76) (2 Dec, owner's request)
 Owner's request: 1–3 special channels "similar to the VacuumTube one" that "pull a live news feed from online and
 contain it within that channel", as "its own little sub program so there is no online interaction with the rest of

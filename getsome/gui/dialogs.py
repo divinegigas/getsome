@@ -1011,6 +1011,7 @@ class SettingsDialog(QDialog):
         if not paths.XCABLE:
             self._vacuumtube_ui(lay)
             self._retrodeck_ui(lay)
+            self._steam_ui(lay)
             self._news_ui(lay)
 
         lay = sec("ads")
@@ -1524,7 +1525,7 @@ class SettingsDialog(QDialog):
                                   "(KDE Plasma.)")
         lay.addWidget(self.rd_screen)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Hold Select + Start to close a game"))
+        row.addWidget(QLabel("Hold Select + Start to close a game (RetroDECK) or Steam"))
         self.rd_hold = QSpinBox()
         self.rd_hold.setRange(0, 30)
         self.rd_hold.setSuffix(" seconds")
@@ -1548,6 +1549,34 @@ class SettingsDialog(QDialog):
             "and asks which drive your games are on; a drive that already has a “retrodeck” folder (from another "
             "computer) is found and reused. That drive is then opened automatically whenever this app starts. "
             "Quit RetroDECK from its own menu and you're back on the cable."
+            + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
+
+    def _steam_ui(self, lay) -> None:
+        """Settings → Steam: its channel, whether it's on this computer, the 1080p 60 Hz switch."""
+        from .. import steamapp
+
+        lay.addWidget(h2("Steam (Big Picture)"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Steam channel"))
+        self.steam_ch = QSpinBox()
+        self.steam_ch.setRange(0, 999)
+        self.steam_ch.setSpecialValueText("none")
+        self.steam_ch.setValue(int(self.s.get("steam_channel", 97) or 0))
+        self.steam_ch.setFixedWidth(110)
+        row.addWidget(self.steam_ch)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.steam_screen = QCheckBox("Switch the TV to 1080p at 60 Hz (no scaling) while Steam is open")
+        self.steam_screen.setChecked(bool(self.s.get("steam_game_screen", True)))
+        lay.addWidget(self.steam_screen)
+        cmd = steamapp.command()
+        lay.addWidget(hint(("Found: " + ("the Steam app" if cmd and "flatpak" not in cmd[0] else "Steam (Flatpak)"))
+                           if cmd else "Not on this computer yet (the channel installs it)."))
+        taken = next((c for c in model.load() if c.number == self.steam_ch.value()), None)
+        lay.addWidget(hint(
+            "Tune to this channel and press OK: Steam opens in Big Picture. In Big Picture, Power → Exit Steam brings "
+            "you back to the cable, and so does holding Select + Start (set above). “Exit Big Picture” leaves Steam's "
+            "desktop window open instead. If Steam isn't on this computer the channel installs it from Flathub."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
 
     def _rd_status(self) -> None:
@@ -1952,6 +1981,9 @@ class SettingsDialog(QDialog):
             self.s["retrodeck_channel"] = self.rd_ch.value()
             self.s["retrodeck_game_screen"] = self.rd_screen.isChecked()
             self.s["retrodeck_quit_hold"] = self.rd_hold.value()
+        if hasattr(self, "steam_ch"):
+            self.s["steam_channel"] = self.steam_ch.value()
+            self.s["steam_game_screen"] = self.steam_screen.isChecked()
         for key, (on, num, link) in getattr(self, "news_rows", {}).items():
             self.s[f"news_{key}_on"] = on.isChecked()
             self.s[f"news_{key}_channel"] = num.value()

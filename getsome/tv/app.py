@@ -1830,6 +1830,10 @@ def run_tv(windowed: bool = False, start_channel: int | None = None) -> int:
     from .. import drives
 
     drives.ensure_mounted_in_background()   # the drives you use (e.g. RetroDECK's games) opened at start
+    if not paths.XCABLE:
+        from .. import display
+
+        display.restore_if_left()             # the TV's own mode back if we stopped while a game was on
     app.setApplicationName(paths.APP_NAME)
     app.setDesktopFileName(paths.APP_SLUG)       # groups windows under the app-menu icon (Wayland app id)
     try:

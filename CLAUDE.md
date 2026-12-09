@@ -93,6 +93,7 @@ getsome/wifi.py          head-end Wi-Fi power saving: detect + "Keep Wi-Fi awake
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
 getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
 getsome/retrodeck.py     channel 98: RetroDECK (Flatpak) install / launch / its games folder; TV side tv/retrochannel.py
+getsome/display.py       the TV to 1080p 60 Hz unscaled while RetroDECK is open, and back (KDE kscreen-doctor)
 getsome/drives.py        drives: list (lsblk), mount without a password (udisksctl), remembered drives mounted at start
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py
 getsome/ads.py           commercial pool: invented ads, IDs, show promos, own folder; per-channel links

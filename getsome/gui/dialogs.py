@@ -1509,6 +1509,12 @@ class SettingsDialog(QDialog):
         self.rd_forget.clicked.connect(self._rd_forget)
         row.addWidget(self.rd_forget)
         lay.addLayout(row)
+        self.rd_screen = QCheckBox("Switch the TV to 1080p at 60 Hz (no scaling) while RetroDECK is open")
+        self.rd_screen.setChecked(bool(self.s.get("retrodeck_game_screen", True)))
+        self.rd_screen.setToolTip("Games need 60 Hz to run at full speed, and look stretched when the desktop is "
+                                  "scaled up. Your own screen size and scaling come back when you quit RetroDECK. "
+                                  "(KDE Plasma.)")
+        lay.addWidget(self.rd_screen)
         self.rd_status = hint("")
         lay.addWidget(self.rd_status)
         self._rd_status()
@@ -1921,6 +1927,7 @@ class SettingsDialog(QDialog):
             self.s["vacuumtube_channel"] = self.vt_ch.value()
         if hasattr(self, "rd_ch"):
             self.s["retrodeck_channel"] = self.rd_ch.value()
+            self.s["retrodeck_game_screen"] = self.rd_screen.isChecked()
         for key, (on, num, link) in getattr(self, "news_rows", {}).items():
             self.s[f"news_{key}_on"] = on.isChecked()
             self.s[f"news_{key}_channel"] = num.value()

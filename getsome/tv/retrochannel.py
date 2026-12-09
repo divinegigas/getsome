@@ -140,7 +140,32 @@ class RetroChannel:
         if self.proc is not None:
             rd.stop(self.proc)
             self.proc = None
+        self._screen_back()
         self.mode = None
+
+    switched = False
+
+    def _screen_for_games(self) -> None:
+        """The TV to 1080p 60 Hz, unscaled, while RetroDECK is open (getsome/display.py), if Settings says so."""
+        from .. import display, settings
+
+        if not settings.load().get("retrodeck_game_screen", True):
+            return
+        try:
+            self.switched = display.for_games()
+        except Exception as e:                  # a screen we can't change: play anyway
+            _log.warning("screen for games: %s", e)
+
+    def _screen_back(self) -> None:
+        if not self.switched:
+            return
+        self.switched = False
+        from .. import display
+
+        try:
+            display.restore()
+        except Exception as e:
+            _log.warning("putting the screen back: %s", e)
 
     def tick(self) -> None:
         if self.mode == "install" and time.monotonic() - self._shown >= 1:
@@ -319,9 +344,11 @@ class RetroChannel:
     # ------------------------------------------------------------------ playing
     def open(self, first_run: bool = False) -> None:
         self.first_run = first_run
+        self._screen_for_games()                    # before it starts, so it opens at the games size
         try:
             self.proc = rd.launch()
         except VTError as e:
+            self._screen_back()
             self._set("error", "GAME OVER", _wrap(str(e)), "OK  Try again      ▲▼  keep surfing")
             return
         self.started = time.monotonic()
@@ -335,6 +362,7 @@ class RetroChannel:
     def _ended(self, rc: int) -> None:
         ran = time.monotonic() - self.started
         self.proc = None
+        self._screen_back()                         # your desktop's own size and scaling again
         _log.info("%s closed (exit %s after %.0f s)", rd.NAME, rc, ran)
         if self.first_run:
             self.first_run = False

@@ -818,9 +818,15 @@ read from the sofa). **Found (owner's GPU check, 9 Dec):** not the driver (propr
 loaded; Maxwell's last series). KDE Plasma on Wayland, the TV driven at **3840x2160 @ 30 Hz with scale 2.6**.
 30 Hz is the slowness: RetroArch syncs to the display, so 60 Hz games run at half speed (the "vsync bug" the owner
 knew). The zoom: RetroDECK runs under XWayland, which KDE gives a 1477x831 screen and stretches 2.6x.
-Recommended to the owner: 1920x1080 @ 60 Hz, scale 100% (KDE Display settings), which fixes both; TV mode is
-designed at 1080 anyway. Not done in code: switching the display mode around RetroDECK (kscreen-doctor) is possible
-if the owner wants to keep 4K for the desktop.
+The owner keeps 4K at 260% for the desktop (needed to read setup screens from the sofa; the TV, ~12 years old, has
+60 Hz only at 1080p). So **`getsome/display.py`** switches the screen for games: when channel 98 opens RetroDECK,
+every screen that is under 50 Hz or scaled goes to 1920x1080 at the rate nearest 60 Hz with scale 1
+(`kscreen-doctor -j` to read, `output.<name>.mode.<id> output.<name>.scale.1` to set); quitting RetroDECK, or
+surfing away (which closes it), puts back the same size, nearest rate and scale. The "before" is kept in
+`~/.config/getsome/display-before-games.json` until restored, and TV mode's start restores it if a crash left
+it. KDE Plasma only; with no kscreen-doctor nothing changes. Settings → RetroDECK has the switch
+(`retrodeck_game_screen`, on by default). Tested against a fake kscreen-doctor serving the owner's modes;
+the real TV's re-sync (a second or two of black each way) is the owner's to check.
 
 **Controls:** while RetroDECK runs, TV mode ignores game controllers entirely (Select is a game button there,
 unlike VacuumTube where Select closes it). Quitting RetroDECK from its own menu returns to the cable.

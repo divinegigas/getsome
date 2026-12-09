@@ -70,6 +70,9 @@ DEFAULTS: dict[str, Any] = {
     # "retrodeck_drive": {"uuid", "label"} once a drive is picked for the games. Not in XCable.
     "retrodeck_channel": 0 if paths.XCABLE else 98,
     "retrodeck_drive": {},
+    # While RetroDECK is open the TV goes to 1080p at 60 Hz with no scaling (games run at full speed and aren't
+    # stretched), then back to the desktop's own mode and scaling (getsome/display.py; KDE Plasma).
+    "retrodeck_game_screen": True,
     # Drives (filesystem UUIDs) this app mounts whenever it starts, if they're connected (getsome/drives.py).
     "auto_mount": [],
     # News channels: live news from the internet inside TV mode (getsome/newsfeed.py, a separate helper process

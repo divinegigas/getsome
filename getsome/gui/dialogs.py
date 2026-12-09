@@ -1010,6 +1010,7 @@ class SettingsDialog(QDialog):
         lay = sec("online")
         if not paths.XCABLE:
             self._vacuumtube_ui(lay)
+            self._retrodeck_ui(lay)
             self._news_ui(lay)
 
         lay = sec("ads")
@@ -1490,6 +1491,56 @@ class SettingsDialog(QDialog):
             "This channel and the news channels (below) are the only parts of the app that use the internet."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
 
+    def _retrodeck_ui(self, lay) -> None:
+        """Settings → RetroDECK: its channel, whether it's installed, and the drive the games are on."""
+        lay.addWidget(h2("RetroDECK (retro games)"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("RetroDECK channel"))
+        self.rd_ch = QSpinBox()
+        self.rd_ch.setRange(0, 999)
+        self.rd_ch.setSpecialValueText("none")
+        self.rd_ch.setValue(int(self.s.get("retrodeck_channel", 98) or 0))
+        self.rd_ch.setFixedWidth(110)
+        row.addWidget(self.rd_ch)
+        row.addStretch(1)
+        self.rd_forget = button("Choose the drive again")
+        self.rd_forget.setToolTip("Forget the drive picked for the games; the channel asks again next time "
+                                  "(nothing on the drive is touched).")
+        self.rd_forget.clicked.connect(self._rd_forget)
+        row.addWidget(self.rd_forget)
+        lay.addLayout(row)
+        self.rd_status = hint("")
+        lay.addWidget(self.rd_status)
+        self._rd_status()
+        taken = next((c for c in model.load() if c.number == self.rd_ch.value()), None)
+        lay.addWidget(hint(
+            "RetroDECK is a free, separate app for playing your own retro game backups, made for controllers. "
+            "Tune to this channel and press OK: the first time it installs RetroDECK (from Flathub, a big download) "
+            "and asks which drive your games are on; a drive that already has a “retrodeck” folder (from another "
+            "computer) is found and reused. That drive is then opened automatically whenever this app starts. "
+            "Quit RetroDECK from its own menu and you're back on the cable."
+            + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
+
+    def _rd_status(self) -> None:
+        from .. import retrodeck as rd
+
+        bits = ["Installed." if rd.installed() else "Not on this computer yet (the channel installs it)."]
+        home = rd.home_path() if rd.set_up() else ""
+        if home:
+            bits.append(f"Games folder: {home}" + ("" if Path(home).is_dir() else "  (its drive isn't connected)"))
+        drive = self.s.get("retrodeck_drive") or {}
+        if drive.get("label"):
+            bits.append(f"Drive: {drive['label']}")
+        self.rd_status.setText("   ·   ".join(bits))
+        self.rd_forget.setEnabled(bool(drive))
+
+    def _rd_forget(self) -> None:
+        drive = self.s.pop("retrodeck_drive", None) or {}
+        if drive.get("uuid"):      # stop mounting it at start too (the same as drives.forget, on our copy)
+            self.s["auto_mount"] = [u for u in self.s.get("auto_mount") or [] if u != drive["uuid"]]
+        settings.save(self.s)
+        self._rd_status()
+
     def _news_ui(self, lay) -> None:
         """Settings → News channels: each one on or off, its number, and Test / Get the news tuner (both run the
         news helper as a separate process)."""
@@ -1862,6 +1913,8 @@ class SettingsDialog(QDialog):
         self.s["book_channel"] = self.book_ch.value()
         if hasattr(self, "vt_ch"):
             self.s["vacuumtube_channel"] = self.vt_ch.value()
+        if hasattr(self, "rd_ch"):
+            self.s["retrodeck_channel"] = self.rd_ch.value()
         for key, (on, num, link) in getattr(self, "news_rows", {}).items():
             self.s[f"news_{key}_on"] = on.isChecked()
             self.s[f"news_{key}_channel"] = num.value()

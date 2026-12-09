@@ -38,6 +38,7 @@ from .mpv_widget import MpvWidget
 from .bookdemand import BookDemand
 from .musicdemand import MusicDemand
 from .ondemand import OnDemand
+from .retrochannel import RetroChannel
 from .vacuumchannel import VacuumChannel
 from .newschannel import NewsChannel, Prefetcher
 from .overlays import OverlayRenderer, OverlayState, load_fonts
@@ -55,8 +56,9 @@ ONDEMAND_TYPE = "getsome_ondemand"    # the On Demand preview channel (tv/ondema
 MUSIC_TYPE = "getsome_music"          # the Music channel (tv/musicdemand.py)
 BOOK_TYPE = "getsome_books"           # the Audiobooks channel (tv/bookdemand.py)
 VTUBE_TYPE = "getsome_vacuumtube"     # channel 1: opens VacuumTube (tv/vacuumchannel.py)
+RETRO_TYPE = "getsome_retrodeck"     # 98: opens RetroDECK (tv/retrochannel.py, getsome/retrodeck.py)
 NEWS_TYPE = "getsome_news"            # 74-76: live news from the internet (tv/newschannel.py, getsome/newsfeed.py)
-BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, NEWS_TYPE)
+BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, RETRO_TYPE, NEWS_TYPE)
 CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until this much is left
 
 
@@ -65,6 +67,7 @@ from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 
 class TVWindow(QMainWindow):
     vtube_ready = Signal(object)        # a VacuumTube download / install finished (from its thread)
+    retro_ready = Signal(object)        # (kind, result) from a RetroDECK worker thread (install, drives, mount)
     news_status = Signal(object)        # (generation, status line) from a news channel's helper process
 
     def __init__(self, windowed: bool = False, start_channel: int | None = None):
@@ -125,6 +128,9 @@ class TVWindow(QMainWindow):
         self.vtube = VacuumChannel(self)  # channel 1: VacuumTube
         self.renderer.vtube = self.vtube
         self.vtube_ready.connect(self.vtube.got)
+        self.retro = RetroChannel(self)   # 98: RetroDECK
+        self.renderer.retro = self.retro
+        self.retro_ready.connect(self.retro.got)
         self.news = NewsChannel(self)     # 74-76: live news (the online part runs in a separate process)
         self.renderer.news = self.news
         self.side = SidePanel()          # Left: what's on now, Right: the next 24 hours (tv/sidepanel.py)
@@ -263,11 +269,13 @@ class TVWindow(QMainWindow):
                     pass
         if self.vtube.active:
             self.vtube.tick()
+        if self.retro.active:
+            self.retro.tick()
         if self.news.active:
             self.news.tick()
         if (self.music_menu.open or self.menu.open or self.exit_menu.open or self.state.animating()
                 or self.state.static_shown > 0.001 or self.vod.animating() or any(a.animating() for a in self.audio)
-                or self.vtube.animating() or self.news.animating() or self.side.animating()):
+                or self.vtube.animating() or self.retro.animating() or self.news.animating() or self.side.animating()):
             self.video.update()
 
     # ------------------------------------------------------------------ tuning
@@ -282,6 +290,8 @@ class TVWindow(QMainWindow):
                 a.leave()                   # ...or off Music / Audiobooks
         if self.vtube.active:
             self.vtube.leave()              # ...or off channel 1 (closes VacuumTube if it's open)
+        if self.retro.active:
+            self.retro.leave()              # ...or off 98 (closes RetroDECK if it's open)
         if self.news.active:
             self.news.leave()               # ...or off a news channel (stops its helper: nothing more goes online)
         index %= len(self.channels)
@@ -318,7 +328,7 @@ class TVWindow(QMainWindow):
                 self.side.open(self.side.mode, ch, locked=self.state.locked)
             else:
                 self.side.close()
-        if ch.network_type != VTUBE_TYPE:   # never start TV mode straight into VacuumTube
+        if ch.network_type not in (VTUBE_TYPE, RETRO_TYPE):   # never start TV mode straight into an app
             self._save_state()
         self._load_now(self.token)
 
@@ -364,6 +374,13 @@ class TVWindow(QMainWindow):
             self.seg = None
             self.video.stop()
             self.vtube.start()
+            self._finish_tuning(token)
+            return
+
+        if ch.network_type == RETRO_TYPE:
+            self.seg = None
+            self.video.stop()
+            self.retro.start()
             self._finish_tuning(token)
             return
 
@@ -1233,6 +1250,8 @@ class TVWindow(QMainWindow):
             if "guide" in actions:      # Select / View: close VacuumTube, back to the cable
                 self.vtube.close_app()
             return
+        if actions and self.retro.running:
+            return                      # RetroDECK's: Select is a game button there, so no way out from here
         if not actions or not self.isActiveWindow():
             return                      # drained either way; only act while we're in front
         for action in actions:
@@ -1265,6 +1284,10 @@ class TVWindow(QMainWindow):
         if self.exit_menu.open:
             self._exit_menu_key(action)
             return
+        if self.retro.captures() and not (self.menu.open or self.music_menu.open):
+            self.retro.key(action)                  # the drive list: ▲▼ OK BACK are its own
+            self.video.update()
+            return True
         if self.state.pin_entry is not None and self._pin_key(key, action):
             return True
         if self.side.mode and not (self.menu.open or self.music_menu.open):
@@ -1322,6 +1345,9 @@ class TVWindow(QMainWindow):
                 self.video.update()
                 return True
         if self.vtube.active and self.vtube.key(action):
+            self.video.update()
+            return True
+        if self.retro.active and self.retro.key(action):
             self.video.update()
             return True
         if self.news.active and self.news.key(action):
@@ -1412,6 +1438,9 @@ class TVWindow(QMainWindow):
         vt = 0 if paths.XCABLE else int(self.settings.get("vacuumtube_channel") or 0)
         if vt and all(c.number != vt for c in chans):
             chans.append(fs42.Channel(vt, "VacuumTube", VTUBE_TYPE))
+        rt = 0 if paths.XCABLE else int(self.settings.get("retrodeck_channel") or 0)
+        if rt and all(c.number != rt for c in chans):
+            chans.append(fs42.Channel(rt, "RetroDECK", RETRO_TYPE))
         from .. import newsfeed
 
         self.news_feeds = {}
@@ -1455,11 +1484,27 @@ class TVWindow(QMainWindow):
         else:
             self.video.update()
 
+    def retro_returned(self, back_to_cable: bool = False) -> None:
+        """RetroDECK closed: our window to the front again, and (normally) back to the channel before."""
+        if self.windowed:
+            self.showNormal()
+        else:
+            self.showFullScreen()
+        self.raise_()
+        self.activateWindow()
+        idx = self._cable_index()
+        if back_to_cable and self.channels[idx].network_type != RETRO_TYPE:
+            self.tune(idx)
+        elif back_to_cable:
+            self.retro.start(again=True)
+        else:
+            self.video.update()
+
     def _cable_index(self) -> int:
         """The channel to go back to from On Demand: the one you switched from (never the On Demand
         channel itself; then the one before it, or the first real channel)."""
         idx = self.index
-        away = (ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE)
+        away = (ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, RETRO_TYPE)
         if self.channels and self.channels[idx].network_type in away:
             prev = self.prev_index
             if prev is not None and prev < len(self.channels) and self.channels[prev].network_type not in away:
@@ -1752,6 +1797,7 @@ class TVWindow(QMainWindow):
     def closeEvent(self, ev):
         self._closing = True
         self.vtube.leave()
+        self.retro.leave()
         self.news.leave()
         self.news_pre_timer.stop()
         self.news_pre.stop()
@@ -1779,6 +1825,9 @@ def run_tv(windowed: bool = False, start_channel: int | None = None) -> int:
 
     cablebox.install()              # a cable box asks the head-end instead of its own channels
     assets_gen.start_music_background()
+    from .. import drives
+
+    drives.ensure_mounted_in_background()   # the drives you use (e.g. RetroDECK's games) opened at start
     app.setApplicationName(paths.APP_NAME)
     app.setDesktopFileName(paths.APP_SLUG)       # groups windows under the app-menu icon (Wayland app id)
     try:

@@ -29,6 +29,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | 🔨 **built, waiting on the owner's first test**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
+| RetroDECK on channel 98 (9 Dec) | 🔨 **framework built, waiting on the owner's first test on the living-room HTPC**: tune to 98, OK installs RetroDECK (Flathub), a remote-friendly drive picker finds an existing `retrodeck` folder, remembered drives are mounted at every start; not in XCable; see "RetroDECK (channel 98)" |
 | News channels 74–76 (2 Dec) | 🔨 **built, waiting on the owner's first test**: live news inside TV mode (Al Jazeera English, BBC World Service radio, Global News / CBC News), off until ticked in Settings; a separate helper process does all the online work; LIVE rows in the guide; not in XCable or on Android; see "News channels" |
 | Music On Demand (29 Nov) | 🔨 **built, waiting on the owner's first test**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
 | On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 (now 4) preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
@@ -772,6 +773,52 @@ programme that spans several slots; a note when the schedule isn't built to the 
 `schedule_pdf.write()` draws with Qt's `QPdfWriter` (no new dependency), bundled fonts. Uses `built_name`, so a
 renamed channel that isn't rebuilt yet still prints. Tested on the demo channels (their 3-minute test episodes make
 long PDFs; real channels come to a page or two per day).
+
+## RetroDECK (channel 98) (9 Dec, owner's request)
+Owner: "98 would launch (or install) RetroDECK … select the drive … everything from a remote". Neon Cable 42 only
+(XCable stays "true to the original intent as a fallback"). Fedora only from now on (Bazzite dropped). The owner
+has an existing RetroDECK folder on a powered USB drive, made on the old Bazzite PC; it is reused, not redone.
+
+**Pieces**
+- `getsome/drives.py`: `list_drives()` (lsblk JSON; skips the system's own mounts, swap, squashfs and the like),
+  `mount(uuid)` (`udisksctl mount --no-user-interaction`: no password for the logged-in desktop user, mounts at
+  `/run/media/<user>/<label>`), `remember(uuid)` / `forget(uuid)` (`settings["auto_mount"]`, filesystem UUIDs),
+  `ensure_mounted_in_background()` (called at setup-window start and TV-mode start). Written to be reused for
+  **library drives** later (the owner may move the 14 TB library drive to the HTPC and make it the head-end).
+- `getsome/retrodeck.py`: Flatpak `net.retrodeck.retrodeck` (`--filesystem=host`). `installed()`, `set_up()`
+  (its `.lock` plus a home path), `home_path()` (`rd_home_path` in
+  `~/.var/app/net.retrodeck.retrodeck/config/retrodeck/retrodeck.json`, else legacy `retrodeck.cfg` `rdhome=`),
+  `find_existing(mountpoint)` (a `retrodeck/` with `roms` or `bios`, at the top or one folder down),
+  `ready_drive()` (mounts the remembered drive if the games folder is missing), `install(progress)`
+  (`flatpak install --user` from Flathub, % parsed), `launch()` / `stop()`, log `logs/retrodeck.log`.
+- `getsome/tv/retrochannel.py`: the channel's screens (built like channel 1): install with progress, first-time
+  **drive list** (▲▼ OK BACK; a drive with an existing `retrodeck` folder is starred and listed first; "This
+  computer's own drive" last), a set-up card, "no drive" (OK retries), running, quick-fail error. Original neon
+  joystick art (no RetroDECK logo).
+- Wiring: `RETRO_TYPE` in `tv/app.py` (built-in, an "away" channel like On Demand, never the start channel),
+  `settings["retrodeck_channel"]` (98; 0 in XCable), `settings["retrodeck_drive"]` `{uuid, label}`,
+  `model.builtin_*`, the main window's built-in note, Settings → Online → "RetroDECK" (channel number, status,
+  "Choose the drive again").
+
+**Decision: we never write RetroDECK's own config.** Its first run (zenity pop-ups) asks where its folder goes:
+"Internal Storage" (`~/retrodeck`), "SD Card" (lists mounts under `/run/media`, then uses `<mount>/retrodeck`) or
+"Custom Location" (a folder; it appends `/retrodeck`). Faking its config would skip its own setup steps and could
+break on its updates. So the channel mounts the drive, shows exactly what to choose ("SD Card, then <label>", or
+Custom Location when the folder is one level down / not under /run/media; Internal Storage for this computer),
+minimises TV mode so the pop-ups aren't hidden, and launches it. When RetroDECK closes after that first run,
+`remember_drive_of_home()` reads its `rd_home_path` and remembers that drive for auto-mount.
+
+**Controls:** while RetroDECK runs, TV mode ignores game controllers entirely (Select is a game button there,
+unlike VacuumTube where Select closes it). Quitting RetroDECK from its own menu returns to the cable.
+
+**Untested (sandbox has no Flatpak, udisks or real drives):** the real install, the zenity first run with the
+owner's existing folder, mounting the USB drive without a password at autologin, NVIDIA/GTX 950 performance.
+Screens, both editions (XCable has no 98), Settings and the saving of the drive were checked headlessly.
+First thing to ask the owner for: the output of the drive check below, run on the HTPC.
+```bash
+cd ~ && { lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; echo "== retrodeck folders"; find /run/media /media /mnt -maxdepth 3 -type d -iname retrodeck 2>/dev/null | while read d; do echo "$d"; ls "$d"; echo "-- roms:"; ls "$d/roms" 2>/dev/null | head -40; done; echo "== installed"; flatpak list --app 2>/dev/null | grep -i retrodeck || echo "RetroDECK not installed"; } > ~/Desktop/nc42-drives.txt 2>&1; echo done
+```
+(Only reads. Paths in its output contain the user name: never copy them into these notes.)
 
 ## News channels (74–76) (2 Dec, owner's request)
 Owner's request: 1–3 special channels "similar to the VacuumTube one" that "pull a live news feed from online and

@@ -10,14 +10,15 @@ Read `HANDOFF.md` first for the current state, known issues and next steps.
 A 90s-cable-style TV experience from the owner's **local** media library, for personal use.
 It is built on **FieldStation42** (`vendor/FieldStation42`, a git submodule, MPL-2.0), reusing its
 scheduling and playback engine and adding a proper GUI and polish.
-- **Platform:** Fedora first. Bazzite (immutable) later, via a single-file AppImage. Offline, local files only, no accounts.
+- **Platform:** Fedora only (owner, 9 Dec: Bazzite was dropped), shipped as a single-file AppImage. Offline, local files only, no accounts.
   **One exception (owner, 1 Dec):** channel 1 opens VacuumTube (a separate YouTube-on-TV app, `vacuumtube.py`) and
   downloads it when the owner presses OK; with no network it shows a "no network" card. **Second exception (owner,
   2 Dec): the news channels** (74 Al Jazeera, 75 BBC World Service radio, 76 Global/CBC News, plus the owner's own live
   channels on the rest of 70–79: any pasted link, named by the owner; off until ticked in Settings; not in XCable).
-  Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to TV mode; nothing else goes online (apart from Check for updates).
+  Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to TV mode. **Third (owner, 9 Dec):
+  channel 98 installs RetroDECK** from Flathub when the owner presses OK (playing is offline). Nothing else goes online (apart from Check for updates).
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
-- **Channel line-up:** 1 VacuumTube (not in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
+- **Channel line-up:** 1 VacuumTube (not in XCable), 98 RetroDECK (not in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
   5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels, 70–73 and 77–79 the owner's own live channels (when on).
 - **Audiobooks:** the audiobook library (Settings → Audiobooks), place kept per book, chapters, speed, sleep timer;
   the cover art on screen (never a visualizer, owner's choice). Built on Music On Demand's screens (`BookDemand(MusicDemand)`).
@@ -91,6 +92,8 @@ getsome/headend.py       share channels on the home network (HTTP 4242 + UDP 424
 getsome/wifi.py          head-end Wi-Fi power saving: detect + "Keep Wi-Fi awake" (nmcli)
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
 getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
+getsome/retrodeck.py     channel 98: RetroDECK (Flatpak) install / launch / its games folder; TV side tv/retrochannel.py
+getsome/drives.py        drives: list (lsblk), mount without a password (udisksctl), remembered drives mounted at start
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py
 getsome/ads.py           commercial pool: invented ads, IDs, show promos, own folder; per-channel links
 getsome/programme_info.py  what's on now for TV mode's Left panel: episode/movie NFO (plot, cast…) + ffprobe (480i, codecs); tv/sidepanel.py draws Left/Right
@@ -110,8 +113,10 @@ getsome/tv/              TV mode (app, mpv_widget, overlays, bumpers, intermissi
 - Head-end / main PC: Fedora desktop (KDE Plasma) with an AMD graphics card. TV and movie libraries on an
   external drive (under `/run/media/…`, so it can be unplugged), organised by TinyMediaManager:
   `Show (Year)/Season N/` with `.nfo` files and artwork. The repo is cloned at `~/getsome`.
-- Cable box: Bazzite, deck edition (GNOME, NVIDIA graphics), which boots into Steam Game Mode; mpv-libs
-  layered with rpm-ostree (ffmpeg comes with Bazzite). Repo cloned at `~/getsome`.
+- Cable box (since 9 Dec): a living-room HTPC on Fedora 45 (older quad-core Intel, NVIDIA graphics, 12 GB RAM,
+  small SSD) that logs in automatically and starts straight into Neon Cable 42. A powered USB drive holds a
+  RetroDECK folder made on an earlier PC (channel 98). The library drive may move to this PC later (it would
+  become the head-end), so drive handling must work the same on a box or a head-end. Bazzite is gone.
 - Controls: a USB IR remote (keyboard on the back) and game controllers; Steam / Big Picture shortcuts.
 
 ## Privacy rules for these docs (the owner's aim: nothing that could open a path into their PCs, and no

@@ -66,6 +66,12 @@ DEFAULTS: dict[str, Any] = {
     # Channel 1 opens VacuumTube, a separate app for YouTube on the TV (getsome/vacuumtube.py; downloaded
     # when you first press OK there). Not in XCable.
     "vacuumtube_channel": 0 if paths.XCABLE else 1,
+    # 98 opens RetroDECK, retro games (getsome/retrodeck.py; Flathub install when you first press OK there).
+    # "retrodeck_drive": {"uuid", "label"} once a drive is picked for the games. Not in XCable.
+    "retrodeck_channel": 0 if paths.XCABLE else 98,
+    "retrodeck_drive": {},
+    # Drives (filesystem UUIDs) this app mounts whenever it starts, if they're connected (getsome/drives.py).
+    "auto_mount": [],
     # News channels: live news from the internet inside TV mode (getsome/newsfeed.py, a separate helper process
     # does all the online work). Each one off until switched on in Settings; never in XCable.
     "news_aje_on": False,

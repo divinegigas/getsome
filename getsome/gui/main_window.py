@@ -260,7 +260,7 @@ class MainWindow(QMainWindow):
 
         s = settings.load()
         mine = {c.number for c in model.load()}
-        keys = ((() if paths.XCABLE else (("vacuumtube_channel", "VacuumTube"),))
+        keys = ((() if paths.XCABLE else (("retrodeck_channel", "RetroDECK"), ("vacuumtube_channel", "VacuumTube")))
                 + (("book_channel", "Audiobooks"), ("music_channel", "Music"), ("ondemand_channel", "On Demand"),
                    ("guide_channel", "TV guide")))
         bits = [f"{int(s.get(k) or 0)} {name}" for k, name in keys
@@ -673,6 +673,9 @@ def run_setup() -> int:
 
         headend.ensure_current()            # a sharing service from before an update gets restarted
         headend.keep_running()              # ...and one that stopped is started again
+        from .. import drives
+
+        drives.ensure_mounted_in_background()   # the drives you use (e.g. RetroDECK's games) opened at start
     except Exception as e:
         import logging
 

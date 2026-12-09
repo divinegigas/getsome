@@ -217,6 +217,7 @@ class OverlayRenderer:
         self.mod = None              # MusicDemand (tv/musicdemand.py)
         self.abk = None              # BookDemand (tv/bookdemand.py)
         self.vtube = None            # VacuumChannel (tv/vacuumchannel.py), channel 1
+        self.retro = None            # RetroChannel (tv/retrochannel.py), 98
         self.news = None             # NewsChannel (tv/newschannel.py), 74-76
         self.side = None             # SidePanel (tv/sidepanel.py): Left / Right on cable channels
 
@@ -260,6 +261,8 @@ class OverlayRenderer:
             self.abk.paint(p, w, h)
         if self.vtube is not None and self.vtube.mode is not None:
             self.vtube.paint(p, w, h)
+        if self.retro is not None and self.retro.mode is not None:
+            self.retro.paint(p, w, h)
         self.noise.draw(p, w, h, s.static_shown)
         if self.news is not None and self.news.mode is not None:
             self.news.paint(p, w, h)         # after the static: its "tuning in" caption sits on top of it

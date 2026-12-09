@@ -1504,13 +1504,7 @@ class SettingsDialog(QDialog):
         """Settings → RetroDECK: its channel, whether it's installed, and the drive the games are on."""
         lay.addWidget(h2("RetroDECK (retro games)"))
         row = QHBoxLayout()
-        row.addWidget(QLabel("RetroDECK channel"))
-        self.rd_ch = QSpinBox()
-        self.rd_ch.setRange(0, 999)
-        self.rd_ch.setSpecialValueText("none")
-        self.rd_ch.setValue(int(self.s.get("retrodeck_channel", 98) or 0))
-        self.rd_ch.setFixedWidth(110)
-        row.addWidget(self.rd_ch)
+        self.rd_on, self.rd_ch = self._app_channel(row, "RetroDECK channel", "retrodeck_channel", 98)
         row.addStretch(1)
         self.rd_forget = button("Choose the drive again")
         self.rd_forget.setToolTip("Forget the drive picked for the games; the channel asks again next time "
@@ -1551,19 +1545,29 @@ class SettingsDialog(QDialog):
             "Quit RetroDECK from its own menu and you're back on the cable."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
 
+    def _app_channel(self, row, label: str, key: str, default: int):
+        """A tick box to switch a built-in app channel (97 Steam, 98 RetroDECK) on or off, like the live
+        channels, and its number. Off is saved as channel 0; the number stays for when it's ticked again."""
+        n = int(self.s.get(key, default) or 0)
+        on = QCheckBox(label)
+        on.setChecked(bool(n))
+        num = QSpinBox()
+        num.setRange(1, 999)
+        num.setValue(n or default)
+        num.setFixedWidth(110)
+        num.setEnabled(bool(n))
+        on.toggled.connect(num.setEnabled)
+        row.addWidget(on)
+        row.addWidget(num)
+        return on, num
+
     def _steam_ui(self, lay) -> None:
         """Settings → Steam: its channel, whether it's on this computer, the 1080p 60 Hz switch."""
         from .. import steamapp
 
         lay.addWidget(h2("Steam (Big Picture)"))
         row = QHBoxLayout()
-        row.addWidget(QLabel("Steam channel"))
-        self.steam_ch = QSpinBox()
-        self.steam_ch.setRange(0, 999)
-        self.steam_ch.setSpecialValueText("none")
-        self.steam_ch.setValue(int(self.s.get("steam_channel", 97) or 0))
-        self.steam_ch.setFixedWidth(110)
-        row.addWidget(self.steam_ch)
+        self.steam_on, self.steam_ch = self._app_channel(row, "Steam channel", "steam_channel", 97)
         row.addStretch(1)
         lay.addLayout(row)
         self.steam_screen = QCheckBox("Switch the TV to 1080p at 60 Hz (no scaling) while Steam is open")
@@ -1978,11 +1982,11 @@ class SettingsDialog(QDialog):
         if hasattr(self, "vt_ch"):
             self.s["vacuumtube_channel"] = self.vt_ch.value()
         if hasattr(self, "rd_ch"):
-            self.s["retrodeck_channel"] = self.rd_ch.value()
+            self.s["retrodeck_channel"] = self.rd_ch.value() if self.rd_on.isChecked() else 0
             self.s["retrodeck_game_screen"] = self.rd_screen.isChecked()
             self.s["retrodeck_quit_hold"] = self.rd_hold.value()
         if hasattr(self, "steam_ch"):
-            self.s["steam_channel"] = self.steam_ch.value()
+            self.s["steam_channel"] = self.steam_ch.value() if self.steam_on.isChecked() else 0
             self.s["steam_game_screen"] = self.steam_screen.isChecked()
         for key, (on, num, link) in getattr(self, "news_rows", {}).items():
             self.s[f"news_{key}_on"] = on.isChecked()

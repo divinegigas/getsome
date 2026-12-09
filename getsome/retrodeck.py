@@ -90,6 +90,16 @@ def find_existing(mountpoint: str) -> str:
     return ""
 
 
+def writable(folder: str) -> bool:
+    """Can this computer's user write there (saves, states)? A folder made on another PC (btrfs/ext4 keep the
+    other PC's user number) may not be, and RetroDECK then fails to save without saying why."""
+    for sub in ("", "saves", "states"):
+        p = Path(folder) / sub
+        if p.is_dir() and not os.access(p, os.W_OK):
+            return False
+    return True
+
+
 def count_systems(folder: str) -> int:
     """How many game systems have something in roms/ (for "your games: 12 systems")."""
     n = 0

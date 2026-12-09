@@ -1525,10 +1525,16 @@ class SettingsDialog(QDialog):
         from .. import retrodeck as rd
 
         bits = ["Installed." if rd.installed() else "Not on this computer yet (the channel installs it)."]
+        from .. import drives
+
         home = rd.home_path() if rd.set_up() else ""
+        drive = self.s.get("retrodeck_drive") or {}
+        if not home and drive.get("uuid"):          # picked, RetroDECK's own set-up not done yet
+            home = rd.find_existing(drives.mountpoint(drive["uuid"]))
         if home:
             bits.append(f"Games folder: {home}" + ("" if Path(home).is_dir() else "  (its drive isn't connected)"))
-        drive = self.s.get("retrodeck_drive") or {}
+            if Path(home).is_dir() and not rd.writable(home):
+                bits.append(f"⚠ Can't save there: in a terminal run  sudo chown -R $USER: \"{home}\"  once")
         if drive.get("label"):
             bits.append(f"Drive: {drive['label']}")
         self.rd_status.setText("   ·   ".join(bits))

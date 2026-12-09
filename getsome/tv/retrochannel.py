@@ -223,6 +223,8 @@ class RetroChannel:
                      if existing else f"Your games go on {name}.")
             lines = [first, pick, "Your games and saves stay; it adds what's missing." if existing
                      else "It makes a “retrodeck” folder there for your games."]
+            if existing and not rd.writable(existing):
+                lines.append("⚠ This PC can't save to that folder yet (made on another PC): see Settings.")
             from .. import settings
 
             s = settings.load()

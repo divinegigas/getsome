@@ -819,6 +819,14 @@ First thing to ask the owner for: the output of the drive check below, run on th
 cd ~ && { lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; echo "== retrodeck folders"; find /run/media /media /mnt -maxdepth 3 -type d -iname retrodeck 2>/dev/null | while read d; do echo "$d"; ls "$d"; echo "-- roms:"; ls "$d/roms" 2>/dev/null | head -40; done; echo "== installed"; flatpak list --app 2>/dev/null | grep -i retrodeck || echo "RetroDECK not installed"; } > ~/Desktop/nc42-drives.txt 2>&1; echo done
 ```
 (Only reads. Paths in its output contain the user name: never copy them into these notes.)
+**Result (9 Dec, owner's HTPC):** system SSD = ext4 /boot + btrfs / and /home (both left out of the list, as
+they should be); the games drive is one **btrfs** partition on a USB enclosure, labelled, already mounted under
+`/run/media/<user>/<label>`, with `retrodeck/` **at its top** (roms, bios, saves, states, ES-DE…; made by RetroDECK
+on the old PC). RetroDECK not installed yet. So the picker stars that drive and the card says "SD Card, then
+<label>". Run through `list_drives()` with that exact lsblk layout: only the games drive is offered.
+Because btrfs keeps the old PC's user number on every file, `retrodeck.writable()` checks the folder (and
+saves/, states/): if this PC's user can't write there, the set-up card warns and Settings → RetroDECK shows a
+one-time `sudo chown -R $USER: "<folder>"` fix. (Both PCs' first users are normally user 1000, so likely fine.)
 
 ## News channels (74–76) (2 Dec, owner's request)
 Owner's request: 1–3 special channels "similar to the VacuumTube one" that "pull a live news feed from online and

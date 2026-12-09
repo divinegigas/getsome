@@ -72,7 +72,9 @@ class RetroChannel:
         return self.mode in ("starting", "running")
 
     def animating(self) -> bool:
-        return self.active
+        # not while RetroDECK is open: our window is minimised then, and redrawing it 60 times a second
+        # takes the graphics card away from the games
+        return self.active and not self.running
 
     def captures(self) -> bool:
         """The drive list takes ▲▼ and BACK too (everywhere else they change channel / open the BACK menu)."""
@@ -108,6 +110,10 @@ class RetroChannel:
         """Tuned to the channel (again: RetroDECK just closed and there's no other channel to go back to)."""
         if self._busy and self.mode in ("install", "busy"):
             return
+        if self.installing:                  # still going from before you surfed away
+            self._set("install", "INSTALLING", [self.status], "▲▼  keep surfing (it carries on)")
+            self._install_lines()
+            return
         if not rd.installed():
             self._set("missing", "NOT INSTALLED",
                       [f"{rd.NAME} isn't on this computer yet.", "It's a free app that plays your retro games."],
@@ -137,6 +143,9 @@ class RetroChannel:
         self.mode = None
 
     def tick(self) -> None:
+        if self.mode == "install" and time.monotonic() - self._shown >= 1:
+            self._install_lines()
+            self.tv.video.update()
         if self.running and self.proc is not None:
             if self.mode == "starting" and time.monotonic() - self.started > 5:
                 self._set("running", f"{rd.NAME.upper()} IS ON",
@@ -234,12 +243,20 @@ class RetroChannel:
         self._set("setup", "SET-UP", lines, f"OK  Start {rd.NAME}'s set-up      ▲▼  keep surfing")
 
     # ------------------------------------------------------------------ installing
+    installing = False
+    status = ""
+    _install_t0 = 0.0
+    _rx0 = 0
+    _shown = 0.0
+
     def _install(self) -> None:
         self.progress = None
-        self._set("install", "INSTALLING", ["Connecting to Flathub…"], "▲▼  keep surfing (it carries on)")
+        self.installing, self.status = True, "Connecting to Flathub…"
+        self._install_t0, self._rx0 = time.monotonic(), _received()
+        self._set("install", "INSTALLING", [self.status], "▲▼  keep surfing (it carries on)")
 
         def step(what: str) -> None:
-            self.lines = [what + ("…" if "%" not in what else "")]
+            self.status = what + ("…" if "%" not in what else "")
             if "%" in what:
                 try:
                     self.progress = int(what.rsplit(" ", 1)[-1].rstrip("%")) / 100
@@ -247,10 +264,22 @@ class RetroChannel:
                     pass
         self._work("install", lambda: rd.install(step))
 
+    def _install_lines(self) -> None:
+        """Proof that it's working: what this computer has downloaded since the install started, and for how
+        long (Flatpak itself says little while it downloads when it isn't in a terminal)."""
+        self._shown = time.monotonic()
+        secs = int(self._shown - self._install_t0)
+        got = max(0, _received() - self._rx0)
+        size = f"{got / 1e9:.2f} GB" if got >= 1e9 else f"{got / 1e6:.0f} MB"
+        self.lines = [self.status, f"Downloaded {size}   ·   {secs // 60}:{secs % 60:02d}",
+                      "A big download: it can take a while."]
+
     # ------------------------------------------------------------------ results from the threads
     def got(self, result: tuple) -> None:
         kind, res = result
         self.progress = None
+        if kind == "install":
+            self.installing = False          # even if you've surfed away: next time the channel is ready
         if isinstance(res, Exception):
             _log.warning("%s: %s", kind, res)
         if not self.active:
@@ -298,8 +327,9 @@ class RetroChannel:
         self.started = time.monotonic()
         self.tv.hiss.stop()
         self.tv.video.stop()
-        if first_run:
-            self.tv.showMinimized()                  # its set-up pop-ups must not open behind our full screen
+        # out of the way (first run: its set-up pop-ups mustn't open behind our full screen; always: a full-screen
+        # window left behind it costs the graphics card, and games then run slowly)
+        self.tv.showMinimized()
         self._set("starting", "LOADING", [f"Opening {rd.NAME}…"], "Its picture takes over in a moment")
 
     def _ended(self, rc: int) -> None:
@@ -407,6 +437,19 @@ class RetroChannel:
         p.setFont(font("text", int(28 * u)))
         p.setPen(QColor(0, 240, 255, 200))
         p.drawText(QPointF(x, h * 0.90), self.hint)
+
+
+def _received() -> int:
+    """Bytes this computer has received over the network so far (all interfaces but loopback)."""
+    total = 0
+    try:
+        for line in Path("/proc/net/dev").read_text().splitlines()[2:]:
+            name, _, data = line.partition(":")
+            if name.strip() != "lo" and data.split():
+                total += int(data.split()[0])
+    except (OSError, ValueError):
+        pass
+    return total
 
 
 def _joystick(p: QPainter, cx: float, cy: float, size: float, t: float, glow: float) -> None:

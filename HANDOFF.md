@@ -808,6 +808,14 @@ Custom Location when the folder is one level down / not under /run/media; Intern
 minimises TV mode so the pop-ups aren't hidden, and launches it. When RetroDECK closes after that first run,
 `remember_drive_of_home()` reads its `rd_home_path` and remembers that drive for auto-mount.
 
+**Owner's first test (9 Dec):** install worked, RetroDECK found the existing art and settings. Fixed after it: the
+install now carries on when you surf away and the channel shows it again when you come back (`installing`); the
+install card shows downloaded MB (from /proc/net/dev) and elapsed time every second, because non-terminal Flatpak
+prints almost nothing while downloading; TV mode is now always minimised while RetroDECK runs and stops redrawing.
+**Open:** games/menus ran very slowly (owner suspects refresh rate; on a GTX 950 the nouveau driver, which can't
+raise the card's clocks, is the first suspect) and everything looked zoomed in (the desktop is scaled up so menus
+read from the sofa). Waiting on the owner's GPU/display check (driver, session type, scale, refresh rate).
+
 **Controls:** while RetroDECK runs, TV mode ignores game controllers entirely (Select is a game button there,
 unlike VacuumTube where Select closes it). Quitting RetroDECK from its own menu returns to the cable.
 

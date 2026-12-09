@@ -832,7 +832,9 @@ class TVWindow(QMainWindow):
 
     # ------------------------------------------------------------------ volume
     def _ad_playing(self) -> bool:
-        return self.seg is not None and self.seg.content_type == "commercial"
+        """Commercials and everything else in a break (up-next clips, bumpers, IDs: FS42 calls those "bump"):
+        all at the commercial volume."""
+        return self.seg is not None and self.seg.content_type in ("commercial", "bump")
 
     def _apply_volume(self) -> None:
         """The TV volume, or during commercials that share of it ("ad_volume" percent): real ads are

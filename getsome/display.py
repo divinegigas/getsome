@@ -81,7 +81,10 @@ def needs_change(o: dict) -> bool:
 
 
 def _game_mode(o: dict) -> dict | None:
-    """1920x1080 at the rate nearest 60 Hz (at least 50), else the biggest mode at 50 Hz or more."""
+    """Fast enough already (only scaled): keep its own resolution. Too slow (e.g. a TV's 4K at 30 Hz): 1920x1080
+    at the rate nearest 60 Hz (at least 50), else the biggest mode at 50 Hz or more."""
+    if _hz(o["mode"]) >= 49.5:
+        return o["mode"]
     fast = [m for m in o["modes"] if _hz(m) >= 49.5]
     hd = [m for m in fast if _size(m) == (GAME_W, GAME_H)]
     if hd:

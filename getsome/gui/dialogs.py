@@ -1073,6 +1073,14 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         lay.addLayout(row)
         lay.addWidget(hint("Folders that contain your show folders, e.g. “…/Media/TV shows”."))
+        self.auto_mount_libs = QCheckBox("Open the drives my library folders are on when this computer starts")
+        self.auto_mount_libs.setChecked(bool(self.s.get("auto_mount_libraries")))
+        lay.addWidget(self.auto_mount_libs)
+        lay.addWidget(hint(f"For a USB or external drive that otherwise stays closed until you open it in the file "
+                           f"manager. Covers the TV, movie, music, audiobook and commercial folders. "
+                           f"{paths.APP_NAME} learns a drive while it's open, so open it once after adding a "
+                           f"folder on it; from then on it's opened at start (including the home-network "
+                           f"sharing that starts by itself)."))
 
         lay = sec("movies")
         lay.addWidget(h2("Movie library folders"))
@@ -1515,6 +1523,21 @@ class SettingsDialog(QDialog):
                                   "scaled up. Your own screen size and scaling come back when you quit RetroDECK. "
                                   "(KDE Plasma.)")
         lay.addWidget(self.rd_screen)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Hold Select + Start to close a game"))
+        self.rd_hold = QSpinBox()
+        self.rd_hold.setRange(0, 30)
+        self.rd_hold.setSuffix(" seconds")
+        self.rd_hold.setSpecialValueText("off")
+        self.rd_hold.setValue(int(self.s.get("retrodeck_quit_hold", 6) or 0))
+        self.rd_hold.setFixedWidth(140)
+        self.rd_hold.setToolTip("On any game controller, while RetroDECK is open: closes the game and goes back to "
+                                "RetroDECK's list (unsaved progress is lost, like a console's reset). Held in "
+                                "RetroDECK's list, it closes RetroDECK and goes back to the cable. Takes effect the "
+                                "next time TV mode starts.")
+        row.addWidget(self.rd_hold)
+        row.addStretch(1)
+        lay.addLayout(row)
         self.rd_status = hint("")
         lay.addWidget(self.rd_status)
         self._rd_status()
@@ -1928,6 +1951,7 @@ class SettingsDialog(QDialog):
         if hasattr(self, "rd_ch"):
             self.s["retrodeck_channel"] = self.rd_ch.value()
             self.s["retrodeck_game_screen"] = self.rd_screen.isChecked()
+            self.s["retrodeck_quit_hold"] = self.rd_hold.value()
         for key, (on, num, link) in getattr(self, "news_rows", {}).items():
             self.s[f"news_{key}_on"] = on.isChecked()
             self.s[f"news_{key}_channel"] = num.value()
@@ -1958,7 +1982,16 @@ class SettingsDialog(QDialog):
         self.s["steam_window"] = self.steam_window.currentData()
         self.s["guide_preview_step"] = int(self.gpreview_step.currentData())
         self.s["guide_preview_seconds"] = int(self.gpreview_secs.value())
+        if hasattr(self, "auto_mount_libs"):
+            self.s["auto_mount_libraries"] = self.auto_mount_libs.isChecked()
         settings.save(self.s)
+        try:                                   # a library folder on a drive that's open now: mounted at start too
+            from .. import drives
+
+            if drives.remember_library_drives():
+                self.s["auto_mount"] = settings.load().get("auto_mount", [])
+        except Exception:
+            pass
 
 
 # ------------------------------------------------------------------ clean up

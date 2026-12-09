@@ -80,6 +80,8 @@ class Pad:
         except OSError:
             pass            # not a real joystick device (tests) or an old kernel: xpad order
         self.axes: dict[int, float] = {}
+        self.down: set[int] = set()             # buttons (evdev codes) held right now
+        self.combo_since: float | None = None   # when the held combo (Gamepads.combo_held) was completed
 
     def close(self) -> None:
         try:
@@ -175,7 +177,22 @@ class Gamepads:
             if action in ("channel_up", "channel_down", "left", "right"):
                 self._held[action] = time.monotonic() + REPEAT_DELAY
 
+    def combo_held(self, codes: tuple[int, ...]) -> float:
+        """How long, in seconds, all these buttons have been held together on one controller (0 = they aren't).
+        poll() must run regularly (it reads the presses)."""
+        now, best = time.monotonic(), 0.0
+        for pad in self.pads.values():
+            if all(c in pad.down for c in codes):
+                if pad.combo_since is None:
+                    pad.combo_since = now
+                best = max(best, now - pad.combo_since)
+            else:
+                pad.combo_since = None
+        return best
+
     def _event(self, pad: Pad, typ: int, num: int, value: int, out: list[str]) -> None:
+        if typ & JS_EVENT_BUTTON and num < len(pad.btn_codes):
+            (pad.down.add if value else pad.down.discard)(pad.btn_codes[num])
         if typ & JS_EVENT_INIT:
             if typ & JS_EVENT_AXIS and num < len(pad.axis_codes):
                 pad.axes[pad.axis_codes[num]] = value / 32767.0     # remember resting positions

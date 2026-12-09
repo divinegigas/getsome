@@ -73,8 +73,13 @@ DEFAULTS: dict[str, Any] = {
     # While RetroDECK is open the TV goes to 1080p at 60 Hz with no scaling (games run at full speed and aren't
     # stretched), then back to the desktop's own mode and scaling (getsome/display.py; KDE Plasma).
     "retrodeck_game_screen": True,
+    # Hold Select + Start this many seconds on a controller to close the game (in RetroDECK's menu: RetroDECK).
+    # 0 = off. For when the emulators have no exit button set up, and there's no keyboard.
+    "retrodeck_quit_hold": 6,
     # Drives (filesystem UUIDs) this app mounts whenever it starts, if they're connected (getsome/drives.py).
     "auto_mount": [],
+    # The drives the library folders are on join that list by themselves (drives.remember_library_drives).
+    "auto_mount_libraries": not paths.XCABLE,   # XCable: off unless ticked (kept as it was)
     # News channels: live news from the internet inside TV mode (getsome/newsfeed.py, a separate helper process
     # does all the online work). Each one off until switched on in Settings; never in XCable.
     "news_aje_on": False,

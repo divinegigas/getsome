@@ -561,6 +561,14 @@ def serve(port: int = PORT) -> None:
     settle = SETTLE_SECONDS if len(recent) < 3 else 120
     if len(recent) >= 3:
         _log.warning("restarted %d times in 2 minutes: the next restart waits for 2 quiet minutes", len(recent))
+    try:                                          # the library drive(s) first: boxes ask for those files
+        from . import drives
+
+        mounted = drives.ensure_mounted()
+        if mounted:
+            _log.info("drives ready: %d", len(mounted))
+    except Exception as e:
+        _log.warning("mounting drives: %s", e)
     server = None
     for attempt in range(20):                     # a copy being replaced may still hold the port briefly
         try:

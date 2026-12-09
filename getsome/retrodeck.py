@@ -19,6 +19,8 @@ import logging
 import os
 import re
 import subprocess
+import time
+import threading
 from pathlib import Path
 
 from . import drives, paths
@@ -190,6 +192,86 @@ def stop(proc: subprocess.Popen) -> None:
             os.killpg(proc.pid, 15)
         except OSError:
             proc.terminate()
+
+
+# RetroDECK's own machinery around a game (its menu, shells, the sandbox): never "the game"
+NOT_GAMES = {"es-de", "bash", "sh", "dash", "bwrap", "flatpak", "flatpak-spawn", "flatpak-portal", "xdg-dbus-proxy",
+             "zenity", "timeout", "env", "sleep", "tee", "cat", "dbus-daemon", "dbus-launch", "pipewire", "wireplumber"}
+MENU = "es-de"
+
+
+def _procs() -> dict[int, tuple[int, str]]:
+    """pid -> (parent pid, name), for every process."""
+    out = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{d}/stat").read_text()
+            name = stat[stat.index("(") + 1:stat.rindex(")")]
+            ppid = int(stat[stat.rindex(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        try:                    # the program itself: a script (RetroDECK's component_launcher.sh) counts as its shell
+            name = os.path.basename(os.readlink(f"/proc/{d}/exe")).removesuffix(" (deleted)") or name
+        except OSError:
+            pass
+        out[int(d)] = (ppid, name)
+    return out
+
+
+def _below(root: int, procs: dict[int, tuple[int, str]]) -> list[int]:
+    kids: dict[int, list[int]] = {}
+    for pid, (ppid, _n) in procs.items():
+        kids.setdefault(ppid, []).append(pid)
+    found, todo = [], list(kids.get(root, []))
+    while todo:
+        pid = todo.pop()
+        found.append(pid)
+        todo += kids.get(pid, [])
+    return found
+
+
+def running_game(proc: subprocess.Popen) -> list[int]:
+    """The game RetroDECK started (the emulator: RetroArch, DuckStation, PCSX2…), as process ids; [] in its menu.
+    A game is whatever runs under RetroDECK's menu (ES-DE) that isn't a shell or part of the sandbox."""
+    procs = _procs()
+    mine = _below(proc.pid, procs)
+    menus = [p for p in mine if procs[p][1] == MENU]
+    games = []
+    for m in menus:
+        games += [p for p in _below(m, procs) if procs[p][1] not in NOT_GAMES]
+    return games
+
+
+def close_game(proc: subprocess.Popen) -> str:
+    """Hold-to-quit (owner, 9 Dec: no keyboard, and the emulators have no exit button set up yet): close the game
+    the way its window's X button would (SIGTERM; SIGKILL after 5 s if it hangs), back to RetroDECK's menu.
+    In the menu itself: close RetroDECK (back to the cable). Returns "game" or "retrodeck"."""
+    games = running_game(proc)
+    if not games:
+        stop(proc)
+        return "retrodeck"
+    _log.info("closing the game (hold Select + Start): %s", games)
+    for pid in games:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+
+    names = {pid: n for pid, (_pp, n) in _procs().items() if pid in games}
+
+    def make_sure():
+        time.sleep(5)
+        now = _procs()
+        for pid in games:
+            if pid in now and now[pid][1] == names.get(pid):     # still that game (not a new process on its number)
+                try:
+                    os.kill(pid, 9)
+                except OSError:
+                    pass
+    threading.Thread(target=make_sure, name="close-game", daemon=True).start()
+    return "game"
 
 
 def log_tail(lines: int = 6) -> str:

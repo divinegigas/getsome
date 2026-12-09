@@ -362,6 +362,17 @@ class RetroChannel:
         self.tv.hide()
         self._set("starting", "LOADING", [f"Opening {rd.NAME}…"], "Its picture takes over in a moment")
 
+    def close_game(self) -> None:
+        """Hold Select + Start (TVWindow._hold_to_quit): the game closes (back to RetroDECK's menu), or in the menu
+        RetroDECK closes (back to the cable, through _ended)."""
+        if self.proc is None:
+            return
+        try:
+            what = rd.close_game(self.proc)
+            _log.info("hold Select + Start: closed the %s", what)
+        except Exception as e:
+            _log.warning("closing the game: %s", e)
+
     def _ended(self, rc: int) -> None:
         ran = time.monotonic() - self.started
         self.proc = None

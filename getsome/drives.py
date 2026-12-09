@@ -155,8 +155,37 @@ def forget(uuid: str) -> None:
         settings.save(s)
 
 
+LIBRARY_KEYS = ("library_folders", "movie_folders", "music_folders", "book_folders", "commercial_folders")
+
+
+def remember_library_drives() -> list[str]:
+    """Remember the drives the library folders (shows, films, music, audiobooks, commercials) are on, so they're
+    mounted at every start too (owner, 9 Dec: the head PC's 14 TB drive wasn't mounted after a restart until opened
+    in the file manager). A drive is learnt while it's mounted: the first time after this was added, or after a
+    folder is added, the drive has to be open once. Settings → Libraries can switch this off."""
+    from . import settings
+
+    s = settings.load()
+    if not s.get("auto_mount_libraries"):
+        return []
+    keep = list(s.get("auto_mount") or [])
+    new = []
+    for key in LIBRARY_KEYS:
+        for folder in s.get(key) or []:
+            uuid = uuid_for_path(folder) if folder else ""
+            if uuid and uuid not in keep:
+                keep.append(uuid)
+                new.append(uuid)
+    if new:
+        s["auto_mount"] = keep
+        settings.save(s)
+        _log.info("library drives remembered for mounting at start: %s", new)
+    return new
+
+
 def ensure_mounted() -> list[str]:
-    """Mount every remembered drive that is connected but not mounted. Returns the mount points."""
+    """Mount every remembered drive that is connected but not mounted (then remember any library drive that's
+    new). Returns the mount points."""
     from . import settings
 
     done = []
@@ -164,6 +193,10 @@ def ensure_mounted() -> list[str]:
         where = mount(uuid)
         if where:
             done.append(where)
+    try:
+        remember_library_drives()
+    except Exception as e:
+        _log.warning("remembering library drives: %s", e)
     return done
 
 

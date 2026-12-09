@@ -834,6 +834,25 @@ activateWindow() do nothing to a minimised window). Now TV mode `hide()`s itself
 and the process watch keep running) and `retro_returned()` shows it again (a re-shown window is a new toplevel,
 which KWin maps and focuses); a minimised one is hidden first. VacuumTube never minimised, so it was fine.
 
+**Hold Select + Start to quit (9 Dec, owner):** no keyboard on the HTPC and the emulators' exit hotkeys not set up
+yet, so a stuck game meant restarting the PC. While RetroDECK runs, TV mode still reads the controllers (it ignores
+their buttons) and `Gamepads.combo_held()` times Select + Start held together on one pad. At
+`settings["retrodeck_quit_hold"]` seconds (6, owner's choice; Settings → Online → RetroDECK, 0 = off; read when TV
+mode starts) `retrodeck.close_game()` runs once per hold: the game = every process under RetroDECK's menu
+(`es-de`) whose program (`/proc/<pid>/exe`, so launcher scripts count as `bash`) isn't a shell or sandbox part
+(`NOT_GAMES`); SIGTERM (like the window's X), SIGKILL after 5 s if the same process is still there. Nothing under the
+menu = you're in the menu: RetroDECK closes, back to the cable. Tested with a stand-in process tree and a FIFO
+"controller"; not yet on the real HTPC.
+
+**Library drives mount at start too (9 Dec, owner):** the head PC's 14 TB library drive stayed closed after a
+restart until opened in the file manager. `drives.remember_library_drives()` adds the drive of every library
+folder (TV, movies, music, audiobooks, commercials) to `auto_mount` while it's mounted (after each
+`ensure_mounted()` and on Settings save); home-drive folders are skipped. `headend.serve()` (which the autostart
+entry runs at login) mounts first, before sharing. Settings → TV library: "Open the drives my library folders are
+on…" (`auto_mount_libraries`, on in Neon, off in XCable). The drive must be open once after updating so it's
+learnt. udisks via polkit from the autostarted service: works like Dolphin's (user units fall back to the user's
+display session); if refused it only logs.
+
 **Controls:** while RetroDECK runs, TV mode ignores game controllers entirely (Select is a game button there,
 unlike VacuumTube where Select closes it). Quitting RetroDECK from its own menu returns to the cable.
 

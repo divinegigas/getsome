@@ -1252,13 +1252,29 @@ class TVWindow(QMainWindow):
             if "guide" in actions:      # Select / View: close VacuumTube, back to the cable
                 self.vtube.close_app()
             return
-        if actions and self.retro.running:
-            return                      # RetroDECK's: Select is a game button there, so no way out from here
+        if self.retro.running:          # the controllers are RetroDECK's (Select is a game button there)...
+            self._hold_to_quit()        # ...except holding Select + Start: close the game / RetroDECK
+            return
         if not actions or not self.isActiveWindow():
             return                      # drained either way; only act while we're in front
         for action in actions:
             if not self._duplicate(action, "pad"):
                 self._handle(action, 0)
+
+    _quit_fired = False
+
+    def _hold_to_quit(self) -> None:
+        """Select + Start held for Settings → RetroDECK's seconds (6 by default; 0 = off): close the game that's
+        running (back to RetroDECK's menu), or in the menu RetroDECK itself (back to the cable). Once per hold."""
+        from .gamepad import BTN_SELECT, BTN_START
+
+        secs = float(self.settings.get("retrodeck_quit_hold", 6) or 0)
+        held = self.gamepads.combo_held((BTN_SELECT, BTN_START))
+        if not held:
+            self._quit_fired = False
+        elif secs and held >= secs and not self._quit_fired:
+            self._quit_fired = True
+            self.retro.close_game()
 
     def _duplicate(self, action: str | None, source: str) -> bool:
         """Steam Input can turn one controller press into a key press *and* a (virtual) controller

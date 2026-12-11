@@ -21,17 +21,17 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Original plan phase | Status |
 |---|---|
 | 1 TV-mode MVP | ✅ done, confirmed by the owner on Fedora (picture, sound, static, live tune-in) |
-| 2 AppImage for Bazzite | 🔨 **built 24 Nov** (two files, GitHub Releases, own updater); see "AppImages" below · **waiting on the owner's first test** |
+| 2 AppImage (Fedora) | ✅ **confirmed by the owner (11 Dec)**: built 24 Nov (two files, GitHub Releases, own updater); see "AppImages" below |
 | 3 Setup GUI | ✅ done |
-| 4 Time blocks + broadcast hours + off-air modes | ✅ done · not yet reported on by the owner |
-| 5 Guide, overrides, settings, key-remap screen | ✅ guide, overrides and settings · ❌ remap screen (JSON file only) |
-| 6 Stretch: commercials at real break points | ✅ v2: cards (promos, trivia, lineups, on this day), five-beat product ads, six music styles · owner liked promo cards, found v1 product ads weak; **v2 not yet reported on** |
+| 4 Time blocks + broadcast hours + off-air modes | ✅ done · **confirmed by the owner (11 Dec)** |
+| 5 Guide, overrides, settings, key-remap screen | ✅ guide, overrides and settings · remap screen not built (JSON file only); **owner, 11 Dec: the remote is fine as is, no remap screen for now** |
+| 6 Stretch: commercials at real break points | ✅ v2: cards (promos, trivia, lineups, on this day), five-beat product ads, six music styles · owner liked promo cards, found v1 product ads weak; **confirmed by the owner (11 Dec)** (v2) |
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
-| Audiobooks (29 Nov) | 🔨 **built, waiting on the owner's first test**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
+| Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | RetroDECK on channel 98 (9 Dec) | ✅ **confirmed by the owner** (v2026.12.09.3): install, existing folder and art found, screen switch, back to the cable on exit (also when RetroDECK's ES-DE crashes on quit, which it does on this PC: SIGSEGV in es-de, RetroDECK's side), RetroArch games fine; Cemu too heavy for the GTX 950, DuckStation/PCSX2 need the owner's own setup (BIOS etc.), later. Open offer: copy old `roms/<system>/gamelist.xml` files to ES-DE's gamelists folder (ES-DE ignores them in roms/). Built: tune to 98, OK installs RetroDECK (Flathub), a remote-friendly drive picker finds an existing `retrodeck` folder, remembered drives are mounted at every start; not in XCable; see "RetroDECK (channel 98)" |
-| News channels 74–76 (2 Dec) | 🔨 **built, waiting on the owner's first test**: live news inside TV mode (Al Jazeera English, BBC World Service radio, Global News / CBC News), off until ticked in Settings; a separate helper process does all the online work; LIVE rows in the guide; not in XCable or on Android; see "News channels" |
-| Music On Demand (29 Nov) | 🔨 **built, waiting on the owner's first test**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
+| News channels 74–76 (2 Dec) | ✅ **confirmed by the owner (11 Dec)**: live news inside TV mode (Al Jazeera English, BBC World Service radio, Global News / CBC News), off until ticked in Settings; a separate helper process does all the online work; LIVE rows in the guide; not in XCable or on Android; see "News channels" |
+| Music On Demand (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
 | On Demand (28 Nov) | ✅ browse + play the whole library, channel 1 (now 4) preview, search, favourites, previews, keep-watching corner picture, cable box; **confirmed by the owner on both PCs** ("everything works perfectly as we designed"); see "On Demand" |
 | Added along the way | ✅ movie channels, films in TV channels, up-next bumpers, 5 intermission looks, audio/subtitle menu, 20 guide tracks (RPG + metal/rock/punk/reggae/ska), guide preview window + sound toggle, exit menu, keep-awake, every-episode rotation, clean-up tool, new-episode check, usage dots in pickers, one-click updater, app menu + desktop shortcut, rename to Neon Cable 42 |
 
@@ -677,20 +677,15 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 - IR remote: key names never reported; the exit menu listens on Backspace / Back / Esc / Q / Stop.
 
 ## Next steps (recommended order)
-0. **News channels: the owner's first test** (see "News channels (74–76)": the real feeds were never reachable
-   from the sandbox, so Settings → **Test the news channels** on the owner's PC is the first real check).
-   **VacuumTube on channel 1: the owner's first test** (see "VacuumTube (channel 1)": how leaving it works, and
-   Steam Game Mode on the cable box, are the two things only the owner can check). **Voice search** is parked
-   (see "Voice search (parked)").
-   **Audiobooks: the owner's first test** (see "Audiobooks"; Music On Demand was "perfect" on the first PC),
-   then the owner's **idea for channel 1** (subtitles for audiobooks: skipped for now, owner's call).
-   **On Demand** is done and confirmed (see "On Demand"); new On Demand requests build on that section.
-   The air-mouse click fix ("Remote OK does nothing") is written but held back at the owner's request.
+0. **Confirmed by the owner (11 Dec):** the AppImage, Audiobooks, Music On Demand, the news channels,
+   time blocks and the commercials are all tested and working, as are VacuumTube (1) and RetroDECK (98).
+   **Voice search** is parked (see "Voice search (parked)"). The owner's idea for channel 1 (subtitles for
+   audiobooks) is skipped for now, owner's call. The air-mouse click fix ("Remote OK does nothing") is
+   written but held back at the owner's request. Channel 99 is free and has no plan yet.
 1. **Owner feedback round** on Steam, PIN lock and artwork cards; tune whatever they flag. Possible
    follow-ups: "Fake product ads" default to None once their own ad folder exists; an artwork intermission
    look for movie channels (poster + fanart); lock badge on restricted rows in the guide.
-2. **Key remap screen** ("press a button to assign"), editing `~/.config/getsome/keymap.json` from
-   Settings and/or TV mode. Useful for the IR remote and for Steam controller layouts.
+2. ~~Key remap screen~~: **dropped for now** (owner, 11 Dec: the remote is fine as is).
 3. **Add to Steam** (asked for; "might help with the living-room experience"). Two levels:
    * *Already possible by hand*: Steam → Games → "Add a Non-Steam Game to My Library" lists desktop apps,
      and Neon Cable 42 is one once it's in the app menu. Launch options `tv` start straight in TV mode.
@@ -703,8 +698,7 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
      TV mode (Qt Gamepad / SDL) would be the next step after that.
 4. **Commercials follow-ups**: facts ticker on movie-channel intermissions, per-show "no breaks"
    toggle, avoid repeating an ad within one break, more product scripts.
-5. **AppImages: owner's test of the first release** (see "AppImages" below). Then, once the owner is
-   happy, they can delete `~/getsome` (the git copy); the data folders stay.
+5. ✅ **AppImages: confirmed by the owner (11 Dec).** Once they're happy, they can delete `~/getsome` (the git copy); the data folders stay.
 
 **Long-term goals (owner's wishlist, not scheduled):**
 - **Plasma Bigscreen integration** (KDE's TV/10-foot interface; the owner hasn't set it up yet): appear

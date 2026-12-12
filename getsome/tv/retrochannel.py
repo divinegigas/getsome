@@ -277,10 +277,11 @@ class RetroChannel:
     _install_t0 = 0.0
     _rx0 = 0
     _shown = 0.0
+    INSTALL_FIRST = "Connecting to Flathub…"
 
     def _install(self) -> None:
         self.progress = None
-        self.installing, self.status = True, "Connecting to Flathub…"
+        self.installing, self.status = True, self.INSTALL_FIRST
         self._install_t0, self._rx0 = time.monotonic(), _received()
         self._set("install", "INSTALLING", [self.status], "▲▼  keep surfing (it carries on)")
 

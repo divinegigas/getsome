@@ -29,6 +29,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
+| Regular Steam for channel 97 (12 Dec) | 🔨 built, waiting on the owner's test: channel 97 installs Fedora's Steam (adds RPM Fusion if needed, asks for the password), Settings → System & fixes → "Remove Flatpak Steam…" / "Install regular Steam…"; see "Steam (channel 97)" |
 | RetroDECK on channel 98 (9 Dec) | ✅ **confirmed by the owner** (v2026.12.09.3): install, existing folder and art found, screen switch, back to the cable on exit (also when RetroDECK's ES-DE crashes on quit, which it does on this PC: SIGSEGV in es-de, RetroDECK's side), RetroArch games fine; Cemu too heavy for the GTX 950, DuckStation/PCSX2 need the owner's own setup (BIOS etc.), later. Open offer: copy old `roms/<system>/gamelist.xml` files to ES-DE's gamelists folder (ES-DE ignores them in roms/). Built: tune to 98, OK installs RetroDECK (Flathub), a remote-friendly drive picker finds an existing `retrodeck` folder, remembered drives are mounted at every start; not in XCable; see "RetroDECK (channel 98)" |
 | News channels 74–76 (2 Dec) | ✅ **confirmed by the owner (11 Dec)**: live news inside TV mode (Al Jazeera English, BBC World Service radio, Global News / CBC News), off until ticked in Settings; a separate helper process does all the online work; LIVE rows in the guide; not in XCable or on Android; see "News channels" |
 | Music On Demand (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: music library, Music channel 3, albums/artists/mixes/search, 8 visualizers, cable box; new line-up 3 Music · 4 On Demand · 5 guide; see "Music On Demand" |
@@ -880,6 +881,30 @@ none is left for 3 s (after a 20 s start grace: its first start updates itself).
 Power → Exit Steam, or hold Select + Start (`steam -shutdown`). "Exit Big Picture" leaves Steam's desktop window
 (TV mode stays hidden until Steam quits: known, told to the owner). Surfing away / TV mode closing leaves Steam
 running. Original neon controller art (no Steam logo). Tested with a stand-in Steam only.
+
+**Regular Steam instead of the Flatpak (12 Dec, owner's request: "full fat" Steam).** On the HTPC the Flatpak Steam
+refused a library folder on a second drive (btrfs, under `/run/media`: "not a supported location"), even with a
+`flatpak override --filesystem` and a restart, and with the sandbox able to write there. So:
+- **Channel 97's install is now Fedora's `steam` package**, not the Flatpak. `steamapp.install(progress, asking)`
+  runs **`getsome/steam_helper.py install` as root through `pkexec /usr/bin/python3 -I`** (stdlib only, takes no
+  other arguments): already installed → done; else if `rpmfusion-nonfree-release` isn't installed and
+  `dnf repoquery --available steam` finds nothing, it adds RPM Fusion free + nonfree for `rpm -E %fedora`
+  (`https://mirrors.rpmfusion.org/{free,nonfree}/fedora/rpmfusion-*-release-N.noarch.rpm`), then
+  `dnf install -y steam`. JSON lines back (`started`, `step`, `progress` with dnf's `[n/N]` as %, `done`, `error`).
+  Inside the AppImage the helper is copied to `~/.local/share/getsome/helpers/` first (root can't read another
+  user's AppImage mount). TV mode **hides while the password box is up** (`("password", True/False)` through
+  `steam_ready`; Wayland could keep the fullscreen TV over it) and comes back when the helper starts or pkexec
+  ends. pkexec cancelled (126) / no polkit agent (127) get plain messages. The Flatpak install path for Steam is
+  gone; an existing Flatpak Steam still launches when there's no regular one (`command()` prefers `steam`).
+- **Settings → System & fixes → Steam (channel 97)** (Neon only, in the Shortcuts block): status line,
+  **"Remove Flatpak Steam…"** (confirm; `flatpak kill` + `flatpak uninstall --user|--system --noninteractive`;
+  keeps `~/.var/app/com.valvesoftware.Steam`, so games it downloaded are still there; then offers to install the
+  regular Steam) and **"Install regular Steam…"** (`gui/steam_dialogs.py: SteamInstallDialog`, same helper,
+  won't close mid-install). RetroDECK (98) and VacuumTube (1) are untouched (still Flatpak / AppImage).
+- Tested in the sandbox with stand-in rpm/dnf/pkexec/flatpak (fresh, RPM Fusion already there, Steam in another
+  repo, half of RPM Fusion there, cancel, no agent, dnf error) and offscreen Qt for the Settings rows and dialog.
+  **Not yet tried on a real Fedora:** the polkit box over TV mode on the HTPC, dnf5's real output for the %, and
+  the first start of the RPM Steam (it updates itself, then asks to sign in).
 
 ## News channels (74–76) (2 Dec, owner's request)
 Owner's request: 1–3 special channels "similar to the VacuumTube one" that "pull a live news feed from online and

@@ -7,6 +7,10 @@ Picture is left, so "closed" means no Steam process is left (steamapp.is_open), 
 process ending (`steam -gamepadui` hands over to a Steam that's already running and exits at once).
 
 States: "intro" (OK plays), "missing" → "install", "offline" / "error", "starting" / "running".
+
+Installing (owner, 12 Dec) is Fedora's own Steam package, not the Flatpak: steamapp.install runs steam_helper.py as
+root through pkexec, so a password box comes up; TV mode hides while it's up (on Wayland a fullscreen window can sit
+over it) and comes back once the password is in, or the box is cancelled.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ QUICK_FAIL = 10.0
 class SteamChannel(RetroChannel):
     WORDS = ("STEAM", "GAMES")
     SCREEN_KEY = "steam_game_screen"
+    INSTALL_FIRST = "Checking the internet…"
 
     def __init__(self, tv):
         super().__init__(tv)
@@ -47,7 +52,7 @@ class SteamChannel(RetroChannel):
             return
         if not sa.installed():
             self._set("missing", "NOT INSTALLED",
-                      ["Steam isn't on this computer yet.", "OK installs it (from Flathub, for you only)."],
+                      ["Steam isn't on this computer yet.", "OK installs Fedora's Steam (it asks for your password)."],
                       "OK  Install Steam  (a big download, once)      ▲▼  keep surfing")
             return
         self._set("intro", "READY" if again else "PRESS START",
@@ -66,7 +71,21 @@ class SteamChannel(RetroChannel):
         return True
 
     def _do_install(self, step) -> None:
-        sa.install(step)
+        sa.install(step, lambda up: self._ready.emit(("password", up)))
+
+    def got(self, result: tuple) -> None:
+        kind, res = result
+        if kind != "password":
+            super().got(result)
+            return
+        if res:                                     # the password box is coming: get out of its way
+            self.tv.hiss.stop()
+            self.tv.hide()
+        else:
+            self._returned()                        # back in front (a re-shown window gets the focus)
+            if self.active:
+                self._install_lines()
+                self.tv.video.update()
 
     def open(self, first_run: bool = False) -> None:
         self._screen_for_games()                    # before Big Picture starts, so it opens at the games size

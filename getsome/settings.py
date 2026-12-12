@@ -76,7 +76,7 @@ DEFAULTS: dict[str, Any] = {
     # Hold Select + Start this many seconds on a controller to close the game (in RetroDECK's menu: RetroDECK).
     # 0 = off. For when the emulators have no exit button set up, and there's no keyboard.
     "retrodeck_quit_hold": 6,
-    # 97 opens Steam in Big Picture (getsome/steamapp.py; Flathub install on OK if it's missing). Not in XCable.
+    # 97 opens Steam in Big Picture (getsome/steamapp.py; installs Fedora's steam on OK if it's missing). Not in XCable.
     "steam_channel": 0 if paths.XCABLE else 97,
     "steam_game_screen": True,    # 1080p 60 Hz, unscaled, while Steam is open (like retrodeck_game_screen)
     # Drives (filesystem UUIDs) this app mounts whenever it starts, if they're connected (getsome/drives.py).

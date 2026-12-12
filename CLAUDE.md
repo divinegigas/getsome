@@ -17,7 +17,8 @@ scheduling and playback engine and adding a proper GUI and polish.
   channels on the rest of 70–79: any pasted link, named by the owner; off until ticked in Settings; not in XCable).
   Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to TV mode. **Third (owner, 9 Dec):
   channel 98 installs RetroDECK** from Flathub when the owner presses OK (playing is offline), **and channel 97 opens
-  Steam** in Big Picture (installs the Flathub Flatpak if there's no Steam). Nothing else goes online (apart from Check for updates).
+  Steam** in Big Picture (installs Fedora's `steam`, adding RPM Fusion if needed, if there's no Steam; owner, 12 Dec:
+  the regular Steam, not the Flatpak). Nothing else goes online (apart from Check for updates).
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
 - **Channel line-up:** 1 VacuumTube, 97 Steam, 98 RetroDECK (none of them in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
   5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels, 70–73 and 77–79 the owner's own live channels (when on).
@@ -94,7 +95,8 @@ getsome/wifi.py          head-end Wi-Fi power saving: detect + "Keep Wi-Fi awake
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
 getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
 getsome/retrodeck.py     channel 98: RetroDECK (Flatpak) install / launch / its games folder; TV side tv/retrochannel.py
-getsome/steamapp.py      channel 97: Steam (installed app or Flatpak): Big Picture, is-it-open, shutdown; TV side tv/steamchannel.py
+getsome/steamapp.py      channel 97: Steam (installed app, or an old Flatpak): Big Picture, is-it-open, shutdown, install, remove the Flatpak; TV side tv/steamchannel.py
+getsome/steam_helper.py  installs Fedora's steam (+ RPM Fusion if needed) as root via pkexec; GUI: gui/steam_dialogs.py (System & fixes → Steam)
 getsome/display.py       the TV to 1080p 60 Hz unscaled while RetroDECK is open, and back (KDE kscreen-doctor)
 getsome/drives.py        drives: list (lsblk), mount without a password (udisksctl), remembered drives mounted at start
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py

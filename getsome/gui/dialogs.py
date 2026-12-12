@@ -1167,6 +1167,10 @@ class SettingsDialog(QDialog):
                                      "Use Enter on a keyboard instead if you need it.")
         row.addWidget(self.steam_window, 1)
         lay.addLayout(row)
+        if not paths.XCABLE:                    # channel 97 is Neon Cable 42 only
+            from .steam_dialogs import add_steam_fix_section
+
+            add_steam_fix_section(self, lay)
         self._menu_ui()
 
         lay = sec("network")
@@ -1574,13 +1578,15 @@ class SettingsDialog(QDialog):
         self.steam_screen.setChecked(bool(self.s.get("steam_game_screen", True)))
         lay.addWidget(self.steam_screen)
         cmd = steamapp.command()
-        lay.addWidget(hint(("Found: " + ("the Steam app" if cmd and "flatpak" not in cmd[0] else "Steam (Flatpak)"))
+        lay.addWidget(hint(("Found: " + ("the Steam app" if cmd and "flatpak" not in cmd[0] else
+                                         "Steam (Flatpak; System & fixes → Steam can swap it for the regular one)"))
                            if cmd else "Not on this computer yet (the channel installs it)."))
         taken = next((c for c in model.load() if c.number == self.steam_ch.value()), None)
         lay.addWidget(hint(
             "Tune to this channel and press OK: Steam opens in Big Picture. In Big Picture, Power → Exit Steam brings "
             "you back to the cable, and so does holding Select + Start (set above). “Exit Big Picture” leaves Steam's "
-            "desktop window open instead. If Steam isn't on this computer the channel installs it from Flathub."
+            "desktop window open instead. If Steam isn't on this computer the channel installs Fedora's Steam (adding "
+            "RPM Fusion if needed; it asks for your password)."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
 
     def _rd_status(self) -> None:

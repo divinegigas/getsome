@@ -34,6 +34,7 @@ from .hiss import Hiss
 from .keys import KeyMap
 from .awake import KeepAwake
 from .menu import ExitMenu, MusicMenu, TrackMenu, lang_name
+from .barfill import bar_fill_graph
 from .mpv_widget import MpvWidget
 from .bookdemand import BookDemand
 from .musicdemand import MusicDemand
@@ -805,7 +806,7 @@ class TVWindow(QMainWindow):
 
     def _apply_zoom(self) -> None:
         """Each new file: the show's remembered picture mode; commercials, cards and bumpers play normally.
-        Then the blurred sides, if they're on and the picture is narrower than the screen."""
+        Then the blurred bars, if they're on and the picture doesn't fill the screen."""
         mode = self._zoom_mode()
         if mode != getattr(self, "_zoom_now", "normal"):
             self._set_zoom(mode)
@@ -822,8 +823,8 @@ class TVWindow(QMainWindow):
         self._update_vf()
 
     def _sides_filter(self) -> str:
-        """lavfi graph: the picture, sharp, in the middle of a screen-shaped frame whose sides are a
-        blurred, darkened, stretched copy of it (cheap: blurred at 320x180, then scaled up)."""
+        """lavfi graph for the blurred bars (barfill.py): sides for a narrow picture, top and bottom for one a
+        little wider than the screen (16:9 on a 16:10 TV); wide films (over 1.9:1) keep black bars."""
         mode = getattr(self, "_zoom_now", "normal")
         if not self._zoom_key() or mode not in ("normal", "4:3", "16:9"):
             return ""                         # commercials/cards, or a mode that already fills the screen
@@ -837,14 +838,7 @@ class TVWindow(QMainWindow):
             return ""
         aspect = {"4:3": 4 / 3, "16:9": 16 / 9}.get(mode, dw / dh)
         screen = self.video.width() / max(1, self.video.height())
-        if aspect >= screen * 0.97:
-            return ""                         # already fills the width: nothing to fill
-        H = min(h, 1080) // 2 * 2
-        W = int(H * screen) // 2 * 2
-        fw = int(H * aspect) // 2 * 2
-        return ("lavfi=[split=2[a][b];"
-                f"[a]scale=320:180,boxblur=10:2,eq=brightness=-0.10:saturation=1.15,scale={W}:{H},setsar=1[bg];"
-                f"[b]scale={fw}:{H},setsar=1[fg];[bg][fg]overlay=x={(W - fw) // 2}:y=0]")
+        return bar_fill_graph(h, aspect, screen)
 
     # ------------------------------------------------------------------ volume
     def _ad_playing(self) -> bool:
@@ -1054,7 +1048,7 @@ class TVWindow(QMainWindow):
             self._set_volume(kind, int(t))
             self.video.update()
             return
-        if kind == "sides":              # blurred sides for narrow pictures: one setting for everything
+        if kind == "sides":              # blurred or black bars around the picture: one setting for everything
             s = settings.load()
             s["side_fill"] = self.settings["side_fill"] = t
             settings.save(s)

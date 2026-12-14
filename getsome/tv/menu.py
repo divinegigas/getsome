@@ -30,7 +30,7 @@ AUTO_CLOSE_S = 12.0
 ZOOMS = [("normal", "Normal"), ("zoom", "Zoom (fill, no bars)"), ("cinema", "Cinema zoom (wide films)"),
          ("stretch", "Stretch to fill"), ("4:3", "Force 4:3"), ("16:9", "Force 16:9")]
 ZOOM_KEYS = [k for k, _ in ZOOMS]
-SIDES = [("black", "Black bars"), ("blur", "Blurred picture")]       # for pictures narrower than the screen
+SIDES = [("black", "Black"), ("blur", "Blurred")]    # the bars round a picture that doesn't fill the screen (barfill.py)
 VOLUME_MAX, VOLUME_STEP = 130, 5         # the TV volume, as mpv takes it (100 = the file as it is)
 AD_VOLUME_STEP = 10                      # commercials: percent of the TV volume, 0 (silent) to 100 (same)
 
@@ -157,7 +157,7 @@ class TrackMenu:
             ("SUBTITLES", "Off" if not self.sub_i else track_label(self.subs[self.sub_i - 1]),
              bool(self.subs)),
             ("PICTURE", ZOOMS[self.zoom_i][1], True),
-            ("SIDES", SIDES[self.sides_i][1], True),
+            ("BARS", SIDES[self.sides_i][1], True),
             ("VOLUME", ("slider", self.volume / VOLUME_MAX, str(self.volume)), True),
             ("ADS", ("slider", self.ad_volume / 100,
                      "Silent" if not self.ad_volume else f"{self.ad_volume}%"), True),

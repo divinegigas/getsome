@@ -457,6 +457,15 @@ which python-mpv maps to options/): lavfi split → bg scale 320x180, boxblur 10
 setting mpv `vf` (+ `hwdec=no` while any filter runs): the restricted lock blur replaces the sides while locked.
 Tested: 4:3 clip fills the width with blurred sides, middle sharp; 16:9 clip untouched; lock still blurs.
 
+**Blurred top and bottom too (14 Dec, owner request: the TV is 16:10)**: the MENU row is now BARS: Black / Blurred
+(same `side_fill` setting, no migration). The shape maths moved to `tv/barfill.py` (`bar_fill_graph`, no Qt/mpv,
+tested by `tests/test_barfill.py`: `python3 -m pytest tests`). Narrower than the screen: sides, as before (same
+graph). A little wider than the screen up to `WIDE_LIMIT` 1.9:1 (16:9 and 1.85 on a 16:10 TV): picture full
+width, blurred bars top and bottom. Wider (2.35/2.39 "21:9" films): plain black bars, on purpose. Within 3% of
+the screen's shape: nothing. A wide film stored as a 16:9 file with black bars baked in counts as 16:9, but the
+blurred copy of its own black bars is black, so it looks like plain black bars (checked with ffmpeg); no crop
+detection. **Not yet seen on the owner's 16:10 TV.**
+
 **Cable box showed the old line-up and buffered a lot (23 Nov, owner report)**: the head-end service
 (`getsome serve`, started once at login) never reloaded: FS42's StationManager keeps the station list in
 memory and the process kept its old code, so after the owner rebuilt everything it served the old channels,

@@ -29,6 +29,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
+| Commercials for long waits (21 Dec) | 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
 | Schedule tabs (21 Dec) | 🔨 built, waiting on the owner's test: the setup window has Current / Future / Last tabs; Future is a whole second schedule (make, edit, build) that Export puts on the air at once, the old one kept on Last to restore; special channels listed with their settings; On Demand and the live channels belong to the schedule and go to the cable boxes; see "Schedule tabs" |
 | Regular Steam for channel 97 (12 Dec) | ✅ **confirmed by the owner (21 Dec)**: channel 97 installs Fedora's Steam (adds RPM Fusion if needed, asks for the password), Settings → System & fixes → "Remove Flatpak Steam…" / "Install regular Steam…"; see "Steam (channel 97)" |
 | RetroDECK on channel 98 (9 Dec) | ✅ **confirmed by the owner** (v2026.12.09.3): install, existing folder and art found, screen switch, back to the cable on exit (also when RetroDECK's ES-DE crashes on quit, which it does on this PC: SIGSEGV in es-de, RetroDECK's side), RetroArch games fine; Cemu too heavy for the GTX 950, DuckStation/PCSX2 need the owner's own setup (BIOS etc.), later. Open offer: copy old `roms/<system>/gamelist.xml` files to ES-DE's gamelists folder (ES-DE ignores them in roms/). Built: tune to 98, OK installs RetroDECK (Flathub), a remote-friendly drive picker finds an existing `retrodeck` folder, remembered drives are mounted at every start; not in XCable; see "RetroDECK (channel 98)" |
@@ -45,7 +46,8 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 - Per show: order (channel default / in order / shuffle) and **Start at**, a searchable ▸ episode picker.
 - **Switch shows** every episode, or every 1–6 h (rotation between in-order shows and the shuffle pool).
   Also per time block.
-- **Start times**: back to back / on the half hour / on the hour. Timed channels fill the gap with a live intermission screen.
+- **Start times**: back to back / on the half hour / on the hour. Timed channels fill the gap with a live intermission screen
+  (with commercials and a corner countdown when the wait is over 65 s and the channel has no breaks: see "Commercials for long waits").
 - **Up-next bumpers** checkbox (back-to-back channels only).
 - Show picker: search, genre filter (from `tvshow.nfo`), tick/untick all shown, "Add any folder…". If that folder holds several shows, it offers to add them separately.
 - Movie picker: search, genre and decade filters, tick all shown, add any folder (no NFO needed).
@@ -716,6 +718,42 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## Commercials for long waits (21 Dec, owner's request)
+Owner: on channels, movie channels included, whose start times are on the hour (or the hour and half hour)
+and that have no commercials, play commercials when the wait for the next episode is over 65 seconds, and
+keep a countdown to the next episode in the bottom-left corner. (The start-time choices are "On the hour"
+and "On the hour & half hour"; there's no quarter-hour choice. The owner mentioned quarter hours: not added.)
+
+**How** (`getsome/fill.py`, TV side in `tv/app.py` `_fill_segment` / `_fill_clips`, corner in
+`tv/overlays.py` `paint_countdown`):
+- The schedule is unchanged: FS42 still has one intermission slate for the gap. TV mode lays the commercials
+  over it live. `fill.plan(gap_start, gap_end, pool, seed)` puts clips back to back from the start of the
+  wait and stops when less than `TAIL` (10 s) would be left, so the last 10–12 s are today's intermission
+  countdown and the programme starts on time. Waits of `MIN_WAIT` (65 s) or less: intermission only.
+  Seeded by the gap's start + channel number, so every TV and box (and tuning away and back) shows the same
+  commercial at the same moment. Channel IDs only top up short spaces; a clip doesn't repeat until the rest
+  of the pool has played, and never twice in a row.
+- Each commercial is a normal `fs42.Segment` (content_type "commercial"), so the existing code draws the
+  generated cards and ads over their carrier clips, plays the owner's own clips, and applies the
+  commercial volume. `state.countdown` drives the corner for the whole wait, commercials and the tail; it
+  steps aside while the INFO banner (same corner) or a side panel shows, and never shows on a locked channel.
+- **Which channels**: `fill.qualifies(ch)` = timed start mode and no breaks of its own (`channel_writer.has_ads`
+  false; movie channels never have breaks). Timed channels *with* breaks keep FS42's own gap fill.
+- **Pool**: the same one channels with breaks use (`ads.link_pool`: show promos, trivia, lineup, poster-wall and
+  on-this-day cards, the "Fake product ads" setting's product ads, channel IDs, the owner's own commercial
+  folders), linked by `channel_writer.write_conf` into `fs42/ads/<slug>/`, plus `fill.json` (clip names and
+  lengths; generated clips from their names, own clips probed once with ffprobe, cached by target + mtime).
+  `channel_hash` includes `fill.FILL_VERSION` and the commercial versions for these channels, so **after
+  this update every timed channel without breaks shows "needs build" once** (Build all changed). Until it's
+  rebuilt, its waits use the generated product ads and channel IDs from `runtime/ads/`.
+- **Cable boxes**: head-end call `fill_pool` (no FS42 lock); an older head-end answers "unknown call" and the
+  box keeps the intermission screen. Clips stream from the head-end like other commercials.
+- **Movie channels**: the "coming up" film cards only showed in waits over 3 minutes before a film; with
+  commercials filling the wait they no longer appear (the tail is 10 s). Film trivia and poster-wall cards are
+  in the pool. If the owner misses them: keep the last 3 minutes as today's film cards before features.
+- The guide's preview window still shows a channel's wait as "Intermission" (the slate, not the commercials).
+- Tests: `tests/test_fill.py` (no Qt or FS42).
 
 ## Schedule tabs: Current / Future / Last (21 Dec, owner's request)
 Owner: "a tab you can switch between, the default tab is the current schedule, this should function exactly as

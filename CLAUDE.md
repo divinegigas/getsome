@@ -104,6 +104,7 @@ getsome/display.py       the TV to 1080p 60 Hz unscaled while RetroDECK is open,
 getsome/drives.py        drives: list (lsblk), mount without a password (udisksctl), remembered drives mounted at start
 getsome/vacuumtube.py    channel 1: find / download (AppImage, Flatpak fallback) / start VacuumTube; TV side tv/vacuumchannel.py
 getsome/ads.py           commercial pool: invented ads, IDs, show promos, own folder; per-channel links
+getsome/fill.py          commercials for waits over 65 s on timed channels without breaks: pool manifest + plan (TV side tv/app.py _fill_segment)
 getsome/programme_info.py  what's on now for TV mode's Left panel: episode/movie NFO (plot, cast…) + ffprobe (480i, codecs); tv/sidepanel.py draws Left/Right
 getsome/schedule_pdf.py  a day's schedule per channel as a PDF (QPdfWriter; GUI: gui/schedule_dialog.py, "Print schedule…")
 getsome/updater.py       Settings > Check for updates: git pull + restart, or (AppImage) newest GitHub Release, sha256, swap, restart

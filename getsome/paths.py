@@ -6,9 +6,16 @@ AppImage) stays read-only:
     $XDG_CONFIG_HOME/getsome/      settings.json, keymap.json
     $XDG_DATA_HOME/getsome/fs42/   FS42 working dir (confs/, runtime/, catalog/)
     $XDG_DATA_HOME/getsome/overrides/  user art/clips that replace generated assets
+    $XDG_DATA_HOME/getsome/schedules/future/  the Future schedule (its own fs42/ and channels.json)
+    $XDG_DATA_HOME/getsome/schedules/last/    the schedule the last export replaced (to restore)
+
+The Current schedule (what TV mode plays) always stays at fs42/ + channels.json, so an older copy of
+the app sees the same channels. See schedules.py.
 """
 
 import os
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 # Editions: the same program under two names and looks, with completely separate data.
@@ -91,9 +98,52 @@ def data_dir() -> Path:
     return _xdg("XDG_DATA_HOME", ".local/share")
 
 
-def fs42_work_dir() -> Path:
+# ---- which schedule: Current (on the air), Future (being made) or Last (the one an export replaced)
+CURRENT, FUTURE, LAST = "current", "future", "last"
+_tl = threading.local()
+
+
+def process_schedule() -> str:
+    """The schedule this whole process works on: Current, unless started with GETSOME_SCHEDULE=future
+    (the setup window builds the Future schedule in such a child process, so FS42 never mixes the two)."""
+    v = os.environ.get("GETSOME_SCHEDULE", "").strip().lower()
+    return v if v in (FUTURE, LAST) else CURRENT
+
+
+def schedule() -> str:
+    """The schedule file operations go to: this thread's choice (using_schedule), else the process's."""
+    return getattr(_tl, "which", None) or process_schedule()
+
+
+@contextmanager
+def using_schedule(which: str):
+    """Point this thread's file operations (channels.json, FS42 confs, link folders) at another schedule.
+    Only for file work: FS42 itself refuses to run in-process under it (fs42.init)."""
+    prev = getattr(_tl, "which", None)
+    _tl.which = which
+    try:
+        yield
+    finally:
+        _tl.which = prev
+
+
+def set_thread_schedule(which: str | None) -> None:
+    """The setup window's thread follows its Current / Future / Last tab (None = the process's)."""
+    _tl.which = which
+
+
+def schedule_root(which: str | None = None) -> Path:
+    which = which or schedule()
+    return data_dir() if which == CURRENT else data_dir() / "schedules" / which
+
+
+def channels_file(which: str | None = None) -> Path:
+    return schedule_root(which) / "channels.json"
+
+
+def fs42_work_dir(which: str | None = None) -> Path:
     """FS42 resolves every path relative to its cwd; this is that cwd."""
-    return data_dir() / "fs42"
+    return schedule_root(which) / "fs42"
 
 
 def overrides_dir() -> Path:

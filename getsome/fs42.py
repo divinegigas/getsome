@@ -35,6 +35,7 @@ def init() -> None:
     chdir into the work dir once at startup. GetSome itself only uses absolute paths.
     """
     global _loaded
+    _refuse_other_schedule()
     if _loaded:
         return
     paths.ensure_dirs()
@@ -43,6 +44,42 @@ def init() -> None:
         sys.path.insert(0, src)
     os.chdir(paths.fs42_work_dir())
     _loaded = True
+
+
+def _refuse_other_schedule() -> None:
+    """FS42 works on one schedule per process (its cwd). The setup window's Future tab switches only its file
+    operations (paths.using_schedule); anything that would run FS42 there must go to a child process."""
+    if paths.schedule() != paths.process_schedule():
+        raise RuntimeError(f"FieldStation42 can't run on the {paths.schedule()} schedule in this process")
+
+
+def swapped() -> bool:
+    """True when the Current schedule's folder was swapped (an export or a restore from the setup window)
+    since this process started using it."""
+    if not _loaded:
+        return False
+    try:
+        here, there = os.stat("."), os.stat(paths.fs42_work_dir(paths.process_schedule()))
+    except OSError:
+        return False
+    return (here.st_dev, here.st_ino) != (there.st_dev, there.st_ino)
+
+
+def reload() -> None:
+    """Follow a swapped Current schedule: work in the new folder and re-read its channels."""
+    if not _loaded:
+        return
+    paths.ensure_dirs()
+    os.chdir(paths.fs42_work_dir(paths.process_schedule()))
+    from fs42.station_manager import StationManager
+
+    sm = StationManager()
+    try:
+        sm.load_main_config()
+    except Exception as e:          # an optional file; the defaults stay
+        _log.debug("main config: %s", e)
+    sm._reload_stations()
+    _ep_cache.clear()
 
 
 # --------------------------------------------------------------------------- channels
@@ -317,6 +354,7 @@ def schedule_end(name: str) -> dt.datetime | None:
 def run_station42(args: Iterable[str], on_line: Callable[[str], None] | None = None) -> int:
     """Run FS42's CLI in our work dir. Returns the exit code."""
     init()
+    _refuse_other_schedule()
     cmd = [sys.executable, str(paths.fs42_source_dir() / "station_42.py"), *args]
     env = dict(os.environ)
     env["PYTHONPATH"] = str(paths.fs42_source_dir()) + os.pathsep + env.get("PYTHONPATH", "")

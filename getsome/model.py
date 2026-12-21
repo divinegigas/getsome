@@ -257,7 +257,7 @@ class Channel:
 
 
 def _store() -> Path:
-    return paths.data_dir() / "channels.json"
+    return paths.channels_file()        # the Current schedule's, or Future's / Last's (paths.using_schedule)
 
 
 def load() -> list[Channel]:

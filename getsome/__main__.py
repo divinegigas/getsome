@@ -43,6 +43,25 @@ def _prepare() -> None:
     fs42.init()
 
 
+def _build_progress(names: list[str] | None = None) -> int:
+    """`build --progress`: what the setup window shows while building a schedule in a child process (the
+    Future schedule: GETSOME_SCHEDULE=future). Lines starting @@ are for the window; the rest is the log."""
+    from . import builder, model
+
+    def out(line: str) -> None:
+        print(line, flush=True)
+
+    chans = model.load()
+    todo = chans if not names else [c for c in chans if c.name in set(names)]
+    for i, ch in enumerate(todo):
+        out(f"@@CHAN\t{i}\t{len(todo)}\t{ch.number} {ch.name}")
+        for c, err in builder.build([ch], chans, log=out,
+                                    step=lambda s: out("@@STEP\t" + " ".join(s.split()))):
+            out(f"@@FAIL\t{c.name}\t{' '.join(err.split())}")
+    out("@@DONE")
+    return 0
+
+
 def _build(names: list[str] | None = None, verbose: bool = False) -> int:
     from . import builder, model
 
@@ -105,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list", help="list channels")
     b = sub.add_parser("build", help="rebuild channels (all, or the ones named)")
     b.add_argument("names", nargs="*", help='channel names, e.g. "Trek" "Toons"')
+    b.add_argument("--progress", action="store_true",
+                   help="machine-readable progress lines (the setup window's Future tab builds this way)")
     sub.add_parser("extend", help="add a week to every schedule")
     sub.add_parser("add-to-menu", help="add Neon Cable 42 to the desktop app menu (Sound & Video)")
     sub.add_parser("remove-from-menu", help="remove Neon Cable 42 from the desktop app menu")
@@ -255,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if cmd == "build":
+        if args.progress:
+            return _build_progress(args.names or None)
         return _build(args.names or None, args.verbose)
 
     if cmd in ("add-to-menu", "remove-from-menu"):

@@ -159,13 +159,15 @@ class NewsError(Exception):
 
 # --------------------------------------------------------------------------- settings side (no network)
 
-def enabled() -> list[tuple[Feed, int]]:
-    """(feed, channel number) for every news channel switched on in Settings. Never in XCable."""
+def enabled(s: dict | None = None) -> list[tuple[Feed, int]]:
+    """(feed, channel number) for every news channel switched on in Settings (or in `s`: a cable box passes
+    the head-end's). Never in XCable."""
     if paths.XCABLE:
         return []
-    from . import settings
+    if s is None:
+        from . import settings
 
-    s = settings.load()
+        s = settings.load()
     out = []
     for f in all_feeds(s):
         n = int(s.get(f.channel_key) or 0)
@@ -219,8 +221,14 @@ def needs_ytdlp(feed: Feed) -> bool:
     return any(s.kind == "youtube" for s in feed.sources)
 
 
+# A cable box plays the head-end's live channels (they belong to its schedule): TV mode puts their links here and
+# the helper gets them as --link (the helper otherwise reads this computer's own settings).
+SHARED_LINKS: dict[str, str] | None = None
+
+
 def helper_cmd(*args: str) -> list[str]:
-    return [sys.executable, "-m", "getsome", "newsfeed", *args]
+    links = [a for k, v in sorted((SHARED_LINKS or {}).items()) for a in ("--link", f"{k}={v or ''}")]
+    return [sys.executable, "-m", "getsome", "newsfeed", *args, *links]
 
 
 def start_helper(feed: Feed, video_fd: int, status_fd: int) -> subprocess.Popen:

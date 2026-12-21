@@ -344,7 +344,7 @@ def refresh() -> bool:
         return False
     _reached = True
     keys = ("channels", "restricted", "guide_channel", "ondemand_channel", "music_channel", "book_channel",
-            "restricted_pin", "relock_minutes")
+            "restricted_pin", "relock_minutes", "specials", "schedule")
     changed = any(new.get(k) != _info.get(k) for k in keys)
     _info = new
     return changed
@@ -353,4 +353,10 @@ def refresh() -> bool:
 def shared_settings() -> dict:
     """The head-end's settings that decide what the box shows."""
     keys = ("guide_channel", "ondemand_channel", "music_channel", "book_channel", "restricted_pin", "relock_minutes")
-    return {k: _info[k] for k in keys if k in _info}
+    out = {k: _info[k] for k in keys if k in _info}
+    # On Demand and the live / news channels come with the head-end's schedule (owner, 21 Dec); a head-end
+    # from before that doesn't send them, and the box keeps its own
+    sp = _info.get("specials")
+    if isinstance(sp, dict):
+        out.update({k: v for k, v in sp.items() if v is not None})
+    return out

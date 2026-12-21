@@ -129,7 +129,7 @@ def _seg(s) -> dict:
 
 
 def _info() -> dict:
-    from . import fs42, model, settings
+    from . import fs42, model, schedules, settings
 
     s = settings.load()
     return {
@@ -144,7 +144,20 @@ def _info() -> dict:
         "restricted_pin": str(s.get("restricted_pin") or "69"),
         "relock_minutes": int(s.get("relock_minutes", 120)),
         "roots": [paths.data_dir().as_posix()] + _allowed_roots(),
+        # On Demand and the live / news channels belong to the schedule (owner, 21 Dec): boxes take them from
+        # here (older boxes ignore these keys and keep their own settings)
+        "specials": {k: s.get(k) for k in schedules.special_keys()},
+        # changes when an export or restore swaps the schedule, so boxes re-tune even if the line-up looks alike
+        "schedule": _schedule_id(),
     }
+
+
+def _schedule_id() -> str:
+    try:
+        st = os.stat(paths.fs42_work_dir())
+        return f"{st.st_dev}:{st.st_ino}"
+    except OSError:
+        return ""
 
 
 def _segment_at(name, when):
@@ -514,8 +527,14 @@ def _signature() -> str:
 
 
 def _lineup_signature() -> str:
-    """The channels part of _signature: FS42's confs, the channel list, settings."""
+    """The channels part of _signature: FS42's confs, the channel list, settings, and which folder is the
+    Current schedule (an export from the Future tab swaps that folder: the service then restarts in it)."""
     parts = []
+    try:
+        st = os.stat(paths.fs42_work_dir())
+        parts.append(f"work:{st.st_dev}:{st.st_ino}")
+    except OSError:
+        pass
     confs = paths.fs42_work_dir() / "confs"
     try:
         parts += [f"{f.name}:{f.stat().st_mtime_ns}" for f in sorted(confs.glob("*.json"))]

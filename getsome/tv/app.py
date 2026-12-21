@@ -68,6 +68,9 @@ CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until
 from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 
 
+LINEUP_CHECK_MS = 30_000      # cable box: how often it asks the head-end for its line-up
+
+
 class TVWindow(QMainWindow):
     vtube_ready = Signal(object)        # a VacuumTube download / install finished (from its thread)
     retro_ready = Signal(object)        # (kind, result) from a RetroDECK worker thread (install, drives, mount)
@@ -85,7 +88,7 @@ class TVWindow(QMainWindow):
 
         self.cable_box = cablebox.active()
         if self.cable_box:          # the head-end decides the guide channel, the PIN and relock time
-            self.settings.update(cablebox.shared_settings())
+            self._take_shared_settings()
         self.video = MpvWidget(self, overlay_painter=self.renderer.paint,
                                hwdec=str(self.settings["hwdec"]), volume=float(self.settings["volume"]))
         self.setCentralWidget(self.video)
@@ -102,10 +105,14 @@ class TVWindow(QMainWindow):
                     self.video.player[k] = v
                 except Exception as e:
                     _log.debug("cache option %s: %s", k, e)
-            # and follow the head-end's line-up while TV mode is open
-            self.lineup_timer = QTimer(self, interval=120_000, timeout=self._refresh_lineup)
+            # and follow the head-end's line-up while TV mode is open (often enough that an export from the
+            # setup window's Future tab reaches the box quickly)
+            self.lineup_timer = QTimer(self, interval=LINEUP_CHECK_MS, timeout=self._refresh_lineup)
             self.lineup_timer.start()
         else:
+            # the setup window's Export / Restore swaps the schedule's folder: follow it at once
+            self.swap_timer = QTimer(self, interval=3000, timeout=self._check_schedule_swap)
+            self.swap_timer.start()
             # the head-end: if sharing is ticked but the service stopped, start it again (checked every 2 min)
             self.sharing_timer = QTimer(self, interval=120_000, timeout=self._keep_sharing)
             self.sharing_timer.start()
@@ -1481,7 +1488,7 @@ class TVWindow(QMainWindow):
         from .. import newsfeed
 
         self.news_feeds = {}
-        for feed, n in newsfeed.enabled():          # never in XCable
+        for feed, n in newsfeed.enabled(self.settings):          # never in XCable
             if all(c.number != n for c in chans):
                 chans.append(fs42.Channel(n, feed.short, NEWS_TYPE))
                 self.news_feeds[n] = feed
@@ -1558,6 +1565,57 @@ class TVWindow(QMainWindow):
                 idx = next((i for i, c in enumerate(self.channels) if c.network_type == "standard"), idx)
         return idx
 
+    def _take_shared_settings(self) -> None:
+        """Cable box: the head-end's guide channel, PIN, relock time, and its schedule's On Demand and live
+        channels (their links go to the news helper, which otherwise reads this box's own settings)."""
+        from .. import cablebox, newsfeed
+
+        shared = cablebox.shared_settings()
+        self.settings.update(shared)
+        if any(k.startswith("news_") for k in shared):
+            newsfeed.SHARED_LINKS = {k[5:-5]: str(v or "") for k, v in shared.items()
+                                     if k.startswith("news_") and k.endswith("_link")}
+
+    def _check_schedule_swap(self) -> None:
+        """The setup window exported the Future schedule (or restored the Last one): its folder is now the
+        Current schedule. Take the new line-up and re-tune, mid-show too (owner, 21 Dec: "right away")."""
+        from .. import model, settings
+
+        if not fs42.swapped():
+            return
+        _log.info("the schedule was swapped (export or restore): taking the new line-up")
+        try:
+            fs42.reload()
+        except Exception as e:
+            _log.warning("couldn't follow the new schedule: %s", e)
+            return
+        fresh = settings.load()
+        for k in ("ondemand_channel", *[k for k in fresh if k.startswith("news_")]):
+            self.settings[k] = fresh.get(k)
+        cur = self.channels[self.index].number if self.channels else None
+        self.channels, real = self._channel_list()
+        self.guide_data.channels = real
+        self.restricted = {c.number: c for c in model.load() if c.restricted}
+        if not self.channels:
+            self.state.black = True
+            self.state.message = "NO CHANNELS"
+            self.state.message_sub = "Open setup and make a channel first"
+            return
+        nums = [c.number for c in self.channels]
+        self.prev_index = None
+        self.index = nums.index(cur) if cur in nums else 0
+        if not self.has_tuned:
+            self.state.message = self.state.message_sub = ""
+            self.tune(self._first_index())
+            self._start_schedule_keeper()
+            self._start_awake()
+            return
+        if self.vod.active or self._audio_active():
+            return                          # in On Demand or Music: the new line-up is there when they leave
+        self.state.banner_info = {"header": "NEW SCHEDULE ON THE AIR"}
+        self.state.banner_fade.show(3.0)
+        self.tune(self.index)
+
     def _refresh_lineup(self) -> None:
         """Cable box: the head-end's channels changed (built, renamed, deleted): take the new line-up,
         staying on the same channel number when it still exists."""
@@ -1568,9 +1626,9 @@ class TVWindow(QMainWindow):
         reconnected = self.waiting_for_headend
         if reconnected:
             self.waiting_for_headend = False
-            self.lineup_timer.setInterval(120_000)
+            self.lineup_timer.setInterval(LINEUP_CHECK_MS)
             _log.info("head-end answered: taking its line-up")
-        self.settings.update(cablebox.shared_settings())
+        self._take_shared_settings()
         cur = self.channels[self.index].number if self.channels else None
         self.channels, real = self._channel_list()
         self.guide_data.channels = real

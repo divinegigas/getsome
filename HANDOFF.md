@@ -29,7 +29,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
-| Commercials for long waits (21 Dec) | 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
+| Commercials for long waits (21 Dec) | ✅ **confirmed by the owner (21 Dec) on the head PC and the cable box** (v2026.12.21.3; a box needs the update too) · the guide preview showing them is 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
 | Schedule tabs (21 Dec) | 🔨 built, waiting on the owner's test: the setup window has Current / Future / Last tabs; Future is a whole second schedule (make, edit, build) that Export puts on the air at once, the old one kept on Last to restore; special channels listed with their settings; On Demand and the live channels belong to the schedule and go to the cable boxes; see "Schedule tabs" |
 | Regular Steam for channel 97 (12 Dec) | ✅ **confirmed by the owner (21 Dec)**: channel 97 installs Fedora's Steam (adds RPM Fusion if needed, asks for the password), Settings → System & fixes → "Remove Flatpak Steam…" / "Install regular Steam…"; see "Steam (channel 97)" |
 | RetroDECK on channel 98 (9 Dec) | ✅ **confirmed by the owner** (v2026.12.09.3): install, existing folder and art found, screen switch, back to the cable on exit (also when RetroDECK's ES-DE crashes on quit, which it does on this PC: SIGSEGV in es-de, RetroDECK's side), RetroArch games fine; Cemu too heavy for the GTX 950, DuckStation/PCSX2 need the owner's own setup (BIOS etc.), later. Open offer: copy old `roms/<system>/gamelist.xml` files to ES-DE's gamelists folder (ES-DE ignores them in roms/). Built: tune to 98, OK installs RetroDECK (Flathub), a remote-friendly drive picker finds an existing `retrodeck` folder, remembered drives are mounted at every start; not in XCable; see "RetroDECK (channel 98)" |
@@ -752,7 +752,14 @@ and "On the hour & half hour"; there's no quarter-hour choice. The owner mention
 - **Movie channels**: the "coming up" film cards only showed in waits over 3 minutes before a film; with
   commercials filling the wait they no longer appear (the tail is 10 s). Film trivia and poster-wall cards are
   in the pool. If the owner misses them: keep the last 3 minutes as today's film cards before features.
-- The guide's preview window still shows a channel's wait as "Intermission" (the slate, not the commercials).
+- **Guide preview** (21 Dec, owner: "fix the preview too"): `_next_preview` picks the channel and
+  `_load_preview` loads it; a wait with commercials goes through the same `_fill_lookup` (no side effects;
+  `_fill_segment` adds the corner countdown for TV mode) and `fill.at`, so the preview shows the commercial TV
+  mode would be playing at that moment. Generated cards and ads are drawn into the preview box
+  (`guide._preview` → `paint_bumper` scaled to the box; `_ad_info` builds what `_setup_ad` used to put straight
+  into the state). The caption reads "Commercials · Next: <title> in 3:42" live. A commercial that ends before
+  the preview moves on loads the next one (`preview_refill` timer). The tail and waits without commercials
+  still show "Intermission" and the slate. Works on a box through the head-end's `fill_pool`.
 - Tests: `tests/test_fill.py` (no Qt or FS42).
 
 ## Schedule tabs: Current / Future / Last (21 Dec, owner's request)

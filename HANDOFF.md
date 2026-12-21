@@ -29,6 +29,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Session 3 | ✅ Steam Big Picture fix (confirmed), restricted channels with PIN + lock schedule, artwork cards + transitions |
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
+| Schedule tabs (21 Dec) | 🔨 built, waiting on the owner's test: the setup window has Current / Future / Last tabs; Future is a whole second schedule (make, edit, build) that Export puts on the air at once, the old one kept on Last to restore; special channels listed with their settings; On Demand and the live channels belong to the schedule and go to the cable boxes; see "Schedule tabs" |
 | Regular Steam for channel 97 (12 Dec) | 🔨 built, waiting on the owner's test: channel 97 installs Fedora's Steam (adds RPM Fusion if needed, asks for the password), Settings → System & fixes → "Remove Flatpak Steam…" / "Install regular Steam…"; see "Steam (channel 97)" |
 | RetroDECK on channel 98 (9 Dec) | ✅ **confirmed by the owner** (v2026.12.09.3): install, existing folder and art found, screen switch, back to the cable on exit (also when RetroDECK's ES-DE crashes on quit, which it does on this PC: SIGSEGV in es-de, RetroDECK's side), RetroArch games fine; Cemu too heavy for the GTX 950, DuckStation/PCSX2 need the owner's own setup (BIOS etc.), later. Open offer: copy old `roms/<system>/gamelist.xml` files to ES-DE's gamelists folder (ES-DE ignores them in roms/). Built: tune to 98, OK installs RetroDECK (Flathub), a remote-friendly drive picker finds an existing `retrodeck` folder, remembered drives are mounted at every start; not in XCable; see "RetroDECK (channel 98)" |
 | News channels 74–76 (2 Dec) | ✅ **confirmed by the owner (11 Dec)**: live news inside TV mode (Al Jazeera English, BBC World Service radio, Global News / CBC News), off until ticked in Settings; a separate helper process does all the online work; LIVE rows in the guide; not in XCable or on Android; see "News channels" |
@@ -715,6 +716,65 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## Schedule tabs: Current / Future / Last (21 Dec, owner's request)
+Owner: "a tab you can switch between, the default tab is the current schedule, this should function exactly as
+is. The second tab should be a future schedule … erase all the channels, make new ones … build the schedule then
+when you're ready export it to the current schedule. Then the future schedule returns to blank", so they can play
+with channels "without interrupting my current watching session". Decisions (21 Dec): Export switches **right
+away, even mid-show**; Future has **"Copy current schedule"**; a third tab **Last** = the schedule the export
+replaced, as a restart point; special channels get **rows in the channel list with their settings on the right**;
+**VacuumTube, Steam and RetroDECK stay set on each box**, **On Demand and the live/news channels belong to the
+schedule** (were per box) "as long as that won't break the back end".
+
+- **Storage** (`getsome/schedules.py`, `paths.schedule_root/fs42_work_dir/channels_file`): Current stays exactly
+  where it was (`fs42/` + `channels.json`), so older copies of the app and the head-end keep working. Future lives
+  in `schedules/future/` (own `fs42/` work dir with its own FS42 database, `channels.json`, `specials.json`), Last in
+  `schedules/last/`. A blank Future gets copies of Current's generated clips/music and FS42's database (file lengths
+  and break points are remembered, so building there doesn't re-read the library); "Copy current" copies the whole
+  work dir (`cp --reflink=auto`: instant on btrfs; symlinks stay symlinks, media is never copied or touched).
+- **Which schedule** a piece of code works on: `paths.using_schedule(which)` / `set_thread_schedule` (per thread;
+  the setup window's thread follows its tab, so `model.load/save`, confs and "needs build" refer to the tab), or
+  `GETSOME_SCHEDULE=future` for a whole process. **FS42 runs on one schedule per process** (its cwd):
+  `fs42.init` / `run_station42` refuse when the thread's schedule isn't the process's, so Future builds and deletes
+  run as child processes (`getsome build --progress NAMES`, `getsome remove-channel NAME` with
+  `GETSOME_SCHEDULE=future`; `gui/workers.ScheduleBuildWorker` feeds BuildDialog).
+- **Export** (`export_future`, under both schedules' upkeep locks): Future's absolute paths are rewritten to the
+  Current folder (`_relocate`: FS42 confs and other JSON, every TEXT column of FS42's database, symlinks; media
+  paths never match), built marks recomputed (`_rehash`: the conf hash includes those paths, so nothing shows
+  "needs build" afterwards), then folders are renamed: Current → `schedules/last/`, Future → `fs42/`; channels.json
+  likewise; Current's specials saved with Last, Future's applied to settings.json; a new blank Future is made.
+  Last is never rewritten (it's only played after a restore moves it back). **Restore** (`restore_last`) swaps
+  Current and Last the same way, so it can be undone. No lock files are left behind (they move with folders).
+- **Following the swap:** TV mode (not on a box) checks every 3 s whether its cwd is still the Current folder
+  (`fs42.swapped`: inode check); if not, `fs42.reload()` (chdir + StationManager reload), new line-up, banner "NEW
+  SCHEDULE ON THE AIR", re-tune now (On Demand/Music left alone until you leave them). The head-end service's
+  signature includes the Current folder's inode, so it restarts in the new one within ~15 s; `info` carries
+  `schedule` (that inode) and `specials`; boxes now check the line-up every **30 s** (was 2 min) and re-load the
+  current channel when anything changed.
+- **Specials on boxes:** `headend._info()["specials"]` = On Demand settings + every `news_*` key
+  (`schedules.special_keys()`); `cablebox.shared_settings()` merges them; TV mode builds the live channels from
+  them (`newsfeed.enabled(self.settings)`) and passes their links to the news helper (`newsfeed.SHARED_LINKS` →
+  `--link KEY=URL`; the helper otherwise reads the box's own settings). An older head-end doesn't send them: the
+  box keeps its own (as before). An older box ignores them.
+- **Setup window** (`gui/main_window.py`, `gui/schedule_tabs.py`): a tab bar under the header (hidden in XCable,
+  which stays as it was). Current: as before. Future: + New channel, Auto-create, Build all changed, Rebuild all,
+  **Copy current schedule**, **Erase future schedule…**, **Export to current ▶** (asks to build unbuilt channels
+  first; warns if empty); Check for new episodes / Recheck / Print / Mark for deletion are Current-only (they run
+  FS42 in-process). Last: the list, a panel with when it was replaced and **Restore**. Settings always opens on
+  Current; Watch TV always plays Current. Special-channel rows (cyan numbers): Current lists guide, Music,
+  Audiobooks, VacuumTube, Steam, RetroDECK, On Demand and each live channel that's on (one "Live channels · off" row
+  if none); Future lists On Demand and the live channels. Their panel is the matching section of a hidden
+  SettingsDialog (`SettingsDialog(values=…, store=…)`; "online" was split into vacuumtube / retrodeck / steam /
+  news sections, same Settings layout), and Save writes only that section's keys (`schedule_tabs.SECTION_KEYS`):
+  to settings.json, or to Future's `specials.json`.
+- **Tested in the sandbox** (`tests/test_schedules.py`, 10 tests, no Qt/FS42 needed): paths per schedule, FS42
+  refusing another schedule in-process, blank Future, copy → export → restore with conf/database/symlink paths
+  checked at every step, media untouched, specials moving with the schedules, built marks carried over, a held
+  lock stopping a swap, the swap seen by TV mode, the head-end's specials on a box, links to the news helper.
+  **Not run here: the setup window itself, a real FS42 build in Future, TV mode re-tuning, a real cable box.**
+- **Ideas not built:** a brand-new Future channel with an in-order show starts at its start episode (like any new
+  channel); only "Copy current" keeps places. Print schedule for Future.
 
 ## VacuumTube (channel 1) (1 Dec, owner's request)
 Owner's request: "channel 1 could be used to launch into VacuumTube, or if a VacuumTube install is not found it

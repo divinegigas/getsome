@@ -69,6 +69,8 @@ sudo dnf install mpv-libs ffmpeg-free python3     # Fedora
   same-day extras `vYYYY.MM.DD.2`) with `packaging/build_appimage.sh`; see HANDOFF "AppImages". Never
   hard-code `getsome.sh`: use `paths.launcher_path()` / `launch_cmd()` / `launch_hint()`.
 - **User data:** `~/.local/share/getsome/` (`channels.json`, `library.json`, `movies.json`, `fs42/` work dir with `confs/`, `runtime/`, `catalog/`, `overrides/`, `logs/`).
+  The Future and Last schedules (setup window tabs) live in `schedules/future/` and `schedules/last/`, each with its own
+  `fs42/` and `channels.json`; Current never moves (see HANDOFF "Schedule tabs"). FS42 runs on one schedule per process.
 - **Settings and keymap:** `~/.config/getsome/settings.json` and `keymap.json`.
 - **For isolated testing:** `GETSOME_DATA_DIR=… XDG_CONFIG_HOME=…`. Headless: `Xvfb :99` + `DISPLAY=:99` (in the sandbox, llvmpipe sometimes renders mpv black, and Xvfb sometimes dies between long jobs; restart it).
 
@@ -81,6 +83,7 @@ getsome/fs42.py          FS42 adapter (channels, segment_at, programmes, titles,
 getsome/model.py         Channel / ShowRef / Block (time blocks) / templates; channels.json
 getsome/channel_writer.py  Channel -> plan (tags) -> FS42 conf with hourly slots + symlink folders
 getsome/builder.py       build + sequence line-up with the clock
+getsome/schedules.py     Current / Future / Last schedules: copy, erase, export (swap + path rewrite), restore; GUI gui/schedule_tabs.py
 getsome/upkeep.py        keep schedules ahead of the clock (extend / rebuild expired), shared lock
 getsome/cleanup.py       find/fix leftover, broken, empty, duplicate-number channels
 getsome/autopop.py       auto-create channels: group shows/films by genre, rating, decade; names, styles (GUI: gui/autopop_dialog.py)

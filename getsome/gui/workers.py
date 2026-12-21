@@ -106,6 +106,85 @@ class BuildWorker(QThread):
 
 
 
+def schedule_cmd(which: str, *args: str) -> tuple[list[str], dict]:
+    """A command line (and environment) that runs `getsome ARGS` on another schedule (the Future one) in a
+    child process: FS42 works on one schedule per process."""
+    import os
+    import sys
+
+    env = dict(os.environ, GETSOME_SCHEDULE=which, PYTHONUNBUFFERED="1")
+    return [sys.executable, "-m", "getsome", *args], env
+
+
+class ScheduleBuildWorker(QThread):
+    """BuildWorker's signals, for a schedule built in a child process (`getsome build --progress`)."""
+    line = Signal(str)
+    step = Signal(str)
+    channel_started = Signal(int, int, str)
+    done = Signal(list)
+
+    def __init__(self, which: str, names: list[str]):
+        super().__init__()
+        self.which, self.names = which, names
+
+    def run(self):
+        import subprocess
+
+        from .. import paths
+
+        failures = []
+        cmd, env = schedule_cmd(self.which, "build", "--progress", *self.names)
+        try:
+            proc = subprocess.Popen(cmd, cwd=str(paths.APP_DIR.parent), env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+            assert proc.stdout
+            finished = False
+            for raw in proc.stdout:
+                text = raw.rstrip("\n")
+                if text.startswith("@@CHAN\t"):
+                    _t, i, n, name = text.split("\t", 3)
+                    self.channel_started.emit(int(i), int(n), name)
+                elif text.startswith("@@STEP\t"):
+                    self.step.emit(text.split("\t", 1)[1])
+                elif text.startswith("@@FAIL\t"):
+                    _t, name, err = (text.split("\t", 2) + [""])[:3]
+                    failures.append((name, err))
+                elif text == "@@DONE":
+                    finished = True
+                else:
+                    self.line.emit(text)
+            rc = proc.wait()
+            if not finished:
+                failures.append(("build", f"the build stopped early (code {rc}); see details"))
+        except Exception as e:
+            self.line.emit(traceback.format_exc())
+            failures.append(("build", str(e)))
+        self.done.emit(failures)
+
+
+class ScheduleSwapWorker(QThread):
+    """Copy / erase / export / restore (schedules.py) off the GUI thread. The GUI thread's schedule choice is
+    passed on (paths.using_schedule is per thread)."""
+    done = Signal(object)            # None, or the error text
+
+    def __init__(self, fn):
+        super().__init__()
+        self.fn = fn
+
+    def run(self):
+        try:
+            self.fn()
+            self.done.emit(None)
+        except Exception as e:
+            from .. import schedules
+
+            if not isinstance(e, schedules.ScheduleError):
+                import logging
+
+                logging.getLogger("getsome.schedules").exception("schedule change failed")
+            self.done.emit(str(e) or e.__class__.__name__)
+
+
 class UpkeepSignals(QObject):
     """Upkeep runs on a plain daemon thread (closing the window mid-update is fine:
     a half-finished rebuild is redone next time); this hands the result to the GUI."""

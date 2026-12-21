@@ -754,9 +754,10 @@ class ShowPicker(QDialog):
 
 
 class BuildDialog(QDialog):
-    def __init__(self, channels: list[model.Channel], all_channels: list[model.Channel], parent=None):
+    def __init__(self, channels: list[model.Channel], all_channels: list[model.Channel], parent=None,
+                 schedule: str = "current"):
         super().__init__(parent)
-        self.setWindowTitle("Building channels")
+        self.setWindowTitle("Building channels" if schedule == "current" else "Building the Future schedule")
         self.resize(640, 220)
         lay = QVBoxLayout(self)
         lay.addWidget(theme.ChromeLabel("BUILDING", 24))
@@ -784,7 +785,13 @@ class BuildDialog(QDialog):
         row.addWidget(self.close_btn)
         lay.addLayout(row)
         self.failures: list = []
-        self.worker = BuildWorker(channels, all_channels)
+        if schedule == "current":
+            self.worker = BuildWorker(channels, all_channels)
+        else:                   # another schedule builds in a child process (FS42: one schedule per process)
+            from .workers import ScheduleBuildWorker
+
+            self.worker = ScheduleBuildWorker(schedule, [c.name for c in channels])
+        self.schedule = schedule
         self.worker.line.connect(self._line)
         self.worker.step.connect(lambda s: self.stepl.setText(s.split("] ", 1)[-1]))
         self.worker.channel_started.connect(self._chan)
@@ -815,7 +822,9 @@ class BuildDialog(QDialog):
             if self.log.isHidden():
                 self._toggle_details()
         else:
-            self.stepl.setText("All done. Your channels are on the air.")
+            self.stepl.setText("All done. Your channels are on the air." if self.schedule == "current" else
+                               "All done. These channels are ready in the Future schedule; Export puts them "
+                               "on the air.")
         self.close_btn.setEnabled(True)
 
     def closeEvent(self, ev):
@@ -831,11 +840,14 @@ class BuildDialog(QDialog):
 class SettingsDialog(QDialog):
     _last_tab = 0
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, values: dict | None = None, store=None):
+        """values / store: the setup window's special-channel panels build a hidden copy of this dialog and show
+        one section of it; values are the settings to start from, store(s) saves them (default: settings.json)."""
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(560)
-        self.s = settings.load()
+        self.s = dict(values) if values is not None else settings.load()
+        self._store = store
         from PySide6.QtWidgets import QScrollArea, QTabWidget
 
         outer = QVBoxLayout(self)
@@ -1007,12 +1019,13 @@ class SettingsDialog(QDialog):
                            "then carry on full screen as the real thing. Changes apply the next time TV mode "
                            "starts."))
 
-        lay = sec("online")
-        if not paths.XCABLE:
-            self._vacuumtube_ui(lay)
-            self._retrodeck_ui(lay)
-            self._steam_ui(lay)
-            self._news_ui(lay)
+        # VacuumTube, RetroDECK, Steam and the live channels: one section each (the setup window's channel list
+        # shows each on its own), still together on the Main tab here
+        for key, ui in (("vacuumtube", self._vacuumtube_ui), ("retrodeck", self._retrodeck_ui),
+                        ("steam", self._steam_ui), ("news", self._news_ui)):
+            lay = sec(key)
+            if not paths.XCABLE:
+                ui(lay)
 
         lay = sec("ads")
         lay.addWidget(h2("Commercial breaks"))
@@ -1231,13 +1244,14 @@ class SettingsDialog(QDialog):
         self.tabs = None
         if paths.XCABLE:                        # the original single page, in its original order
             outer.addWidget(page(["shortcuts", "tv", "movies", "commercials", "start", "guide", "ondemand", "music",
-                                  "books", "make_room", "online", "ads", "restricted", "picture", "network",
+                                  "books", "make_room", "vacuumtube", "retrodeck", "steam", "news", "ads",
+                                  "restricted", "picture", "network",
                                   "updates", "maintenance"]), 1)
         else:
             self.tabs = QTabWidget()
             self.tabs.setObjectName("settingsTabs")
-            self.tabs.addTab(page(["updates", "start", "picture", "make_room", "guide", "ondemand", "online", "ads",
-                                   "restricted"]), "Main")
+            self.tabs.addTab(page(["updates", "start", "picture", "make_room", "guide", "ondemand", "vacuumtube",
+                                   "retrodeck", "steam", "news", "ads", "restricted"]), "Main")
             self.tabs.addTab(page(["tv", "movies", "music", "books", "commercials"]), "Libraries")
             self.tabs.addTab(page(["shortcuts", "network", "maintenance"]), "System && fixes")
             outer.addWidget(self.tabs, 1)
@@ -2026,6 +2040,9 @@ class SettingsDialog(QDialog):
         self.s["guide_preview_seconds"] = int(self.gpreview_secs.value())
         if hasattr(self, "auto_mount_libs"):
             self.s["auto_mount_libraries"] = self.auto_mount_libs.isChecked()
+        if self._store is not None:
+            self._store(self.s)
+            return
         settings.save(self.s)
         try:                                   # a library folder on a drive that's open now: mounted at start too
             from .. import drives

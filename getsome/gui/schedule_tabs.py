@@ -55,16 +55,22 @@ class Special:
     number: int           # 0 = off
     scope: str
     detail: str = ""
+    read_only: bool = False   # the Future tab lists the ones that aren't part of the schedule, unchangeable there
 
     @property
     def subtitle(self) -> str:
         where = {"schedule": "in the schedule", "headend": "built in", "box": "set on each box"}[self.scope]
+        if self.read_only:                       # first, so it shows even when the row is cut short
+            if self.detail.startswith("not shown"):
+                return self.detail
+            return "same on every schedule" + ("" if self.number else " · off")
         return f"{self.detail + ' · ' if self.detail else ''}{where}" + ("" if self.number else " · off")
 
 
 def specials_for(which: str) -> list[Special]:
-    """The special channels listed with a schedule's channels. The Future tab lists only the ones that belong
-    to the schedule (On Demand and the live channels); Last lists none."""
+    """The special channels listed with a schedule's channels. The Future tab lists them all too, so its
+    line-up reads complete (owner, 21 Dec), but only On Demand and the live channels belong to the schedule:
+    the rest show Current's settings, read-only there, and an export never changes them. Last lists none."""
     from .. import newsfeed, settings
 
     if which == LAST or paths.XCABLE:          # XCable stays as it was unless the owner asks
@@ -72,15 +78,15 @@ def specials_for(which: str) -> list[Special]:
     s = settings.load()
     s.update(schedules.specials(which))
     out: list[Special] = []
-    if which == CURRENT:
-        rows = [("guide", "TV guide", "guide_channel", "headend", "what's on every channel"),
-                ("music", "Music", "music_channel", "headend", "Music On Demand"),
-                ("books", "Audiobooks", "book_channel", "headend", "")]
-        if not paths.XCABLE:
-            rows += [("vacuumtube", "VacuumTube", "vacuumtube_channel", "box", "YouTube on the TV"),
-                     ("steam", "Steam", "steam_channel", "box", "Big Picture"),
-                     ("retrodeck", "RetroDECK", "retrodeck_channel", "box", "retro games")]
-        out += [Special(sec, name, int(s.get(key) or 0), scope, detail) for sec, name, key, scope, detail in rows]
+    rows = [("guide", "TV guide", "guide_channel", "headend", "what's on every channel"),
+            ("music", "Music", "music_channel", "headend", "Music On Demand"),
+            ("books", "Audiobooks", "book_channel", "headend", "")]
+    if not paths.XCABLE:
+        rows += [("vacuumtube", "VacuumTube", "vacuumtube_channel", "box", "YouTube on the TV"),
+                 ("steam", "Steam", "steam_channel", "box", "Big Picture"),
+                 ("retrodeck", "RetroDECK", "retrodeck_channel", "box", "retro games")]
+    out += [Special(sec, name, int(s.get(key) or 0), scope, detail, read_only=which != CURRENT)
+            for sec, name, key, scope, detail in rows]
     out.append(Special("ondemand", "On Demand", int(s.get("ondemand_channel") or 0), "schedule", "your whole library"))
     if not paths.XCABLE:
         live = [(f, n) for f, n in newsfeed.enabled(s)]
@@ -92,8 +98,10 @@ def specials_for(which: str) -> list[Special]:
 
 
 class SpecialPanel(QFrame):
-    """Right-hand pane for a special channel: its settings, Save."""
+    """Right-hand pane for a special channel: its settings, Save (or, read-only on the Future tab, a way to
+    the Current tab)."""
     saved = Signal()
+    open_current = Signal(str)          # section: show this special channel on the Current tab
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -117,6 +125,9 @@ class SpecialPanel(QFrame):
         row = QHBoxLayout()
         self.status = hint("")
         row.addWidget(self.status, 1)
+        self.current_btn = button("Change it on the Current tab")
+        self.current_btn.clicked.connect(lambda: self.open_current.emit(self.special.section if self.special else ""))
+        row.addWidget(self.current_btn)
         self.save_btn = button("Save", "primary")
         self.save_btn.clicked.connect(self._save)
         row.addWidget(self.save_btn)
@@ -135,7 +146,10 @@ class SpecialPanel(QFrame):
         box = cablebox.config()
         if box and sp.scope in ("schedule", "headend"):
             note += f" This computer is a cable box: while it's connected, {box.get('name')}'s settings are used."
-        if which == FUTURE:
+        if which == FUTURE and sp.read_only:
+            note = ("The same on every schedule: exporting the Future schedule doesn't change it. Change it on the "
+                    "Current tab" + (", or on each cable box." if sp.scope == "box" else "."))
+        elif which == FUTURE:
             note = ("Part of the Future schedule: these go on the air when you export it. "
                     "Cable boxes take them from this computer.")
         self.scope.setText(note)
@@ -149,18 +163,24 @@ class SpecialPanel(QFrame):
         body.setObjectName("settingsBody")
         bl = QVBoxLayout(body)
         bl.setContentsMargins(0, 0, 8, 0)
-        bl.addWidget(self._dlg._sections[sp.section])
+        section = self._dlg._sections[sp.section]
+        section.setEnabled(not sp.read_only)          # shown, greyed: what the Future schedule will have
+        bl.addWidget(section)
         bl.addStretch(1)
         old = self.scroll.takeWidget()
         if old is not None:
             old.deleteLater()
         self.scroll.setWidget(body)
         self.status.setText("")
+        self.save_btn.setVisible(not sp.read_only)
+        self.current_btn.setVisible(sp.read_only)
 
     def _store(self, values: dict) -> None:
         from .. import settings
 
-        keys = section_keys(self.special.section) if self.special else ()
+        if self.special is None or self.special.read_only:
+            return                      # never written from the Future tab
+        keys = section_keys(self.special.section)
         part = {k: values[k] for k in keys if k in values}
         if self.which == CURRENT:
             s = settings.load()
@@ -170,7 +190,7 @@ class SpecialPanel(QFrame):
             schedules.save_specials(self.which, part)
 
     def _save(self) -> None:
-        if self._dlg is None:
+        if self._dlg is None or (self.special and self.special.read_only):
             return
         self._dlg._save_settings()
         self.status.setText("Saved." + (" TV mode uses it the next time it starts." if self.which == CURRENT

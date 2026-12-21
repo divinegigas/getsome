@@ -783,6 +783,14 @@ schedule** (were per box) "as long as that won't break the back end".
   a real cable box re-tuning and playing the live channels from the head-end's settings, a big real library (copy
   time on btrfs vs. other file systems).
   A built-in channel whose number one of your channels uses is still listed, saying "not shown: your “X” is on N".
+- **Future lists every built-in channel (21 Dec, owner: "in the future tab it does not show 1-3, 5 or 97, 98.
+  But it does on the current schedule"):** the guide, Music, Audiobooks, VacuumTube, Steam and RetroDECK rows show
+  on Future too, greyed ("same on every schedule", `Special.read_only`), with Current's numbers and settings. Their
+  panel shows the settings disabled, no Save, and a "Change it on the Current tab" button that jumps to the same
+  row on Current. Nothing is ever written from them (`SpecialPanel._save/_store` refuse), and an export only
+  carries On Demand and the live channels (`schedules.special_keys`), so their settings are never changed by it.
+  Tests: `tests/test_schedule_tabs.py` (3, need PySide6: same rows on both tabs, read-only rows never saved,
+  export leaves box and built-in settings alone); trial run in the setup window on the demo library.
 - **Ideas not built:** a brand-new Future channel with an in-order show starts at its start episode (like any new
   channel); only "Copy current" keeps places. Print schedule for Future.
 

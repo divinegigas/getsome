@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
     QMessageBox, QProgressDialog, QSplitter, QStackedWidget, QTabBar, QVBoxLayout, QWidget,
@@ -196,6 +196,7 @@ class MainWindow(QMainWindow):
 
         self.special_panel = SpecialPanel()
         self.special_panel.saved.connect(self._special_saved)
+        self.special_panel.open_current.connect(self._special_on_current)
         self.stack.addWidget(self.special_panel)          # index 2
         self.last_panel = LastPanel()
         self.last_panel.restore.connect(self._restore_last)
@@ -397,7 +398,10 @@ class MainWindow(QMainWindow):
                 img = overlays.neon_image(str(r.number), "numbers", 30, overlays.PINK)
             else:
                 it = QListWidgetItem(f"{r.name}\n{r.subtitle}")
-                img = overlays.neon_image(str(r.number) if r.number else "OFF", "numbers", 30, overlays.CYAN)
+                color = QColor(theme.DIM) if r.read_only else overlays.CYAN
+                img = overlays.neon_image(str(r.number) if r.number else "OFF", "numbers", 30, color)
+                if r.read_only:
+                    it.setForeground(QColor(theme.DIM))
             it.setIcon(QIcon(QPixmap.fromImage(img)))
             it.setToolTip(it.text().replace("\n", " · "))
             it.setSizeHint(QSize(280, 54))
@@ -442,6 +446,16 @@ class MainWindow(QMainWindow):
 
     def _special_saved(self) -> None:
         self._refresh_list()
+
+    def _special_on_current(self, section: str) -> None:
+        """From a greyed built-in channel on the Future tab: the same row on the Current tab, to change it."""
+        if self.mode == FUTURE:
+            model.save(self.channels)
+        self._enter_mode(CURRENT)
+        row = next((i for i, r in enumerate(self.rows) if not isinstance(r, model.Channel) and r.section == section), -1)
+        if row >= 0:
+            self.list.setCurrentRow(row)
+            self._select(row)
 
     # ---------------------------------------------------------------- schedules (tabs)
     def _apply_mode_buttons(self) -> None:
@@ -958,7 +972,7 @@ def run_setup() -> int:
     app.setApplicationName(paths.APP_NAME)
     app.setDesktopFileName(paths.APP_SLUG)       # groups windows under the app-menu icon (Wayland app id)
     try:
-        from PySide6.QtGui import QIcon
+        from PySide6.QtGui import QColor, QIcon
 
         from .. import desktop
 

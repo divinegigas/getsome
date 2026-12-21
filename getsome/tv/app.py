@@ -121,6 +121,8 @@ class TVWindow(QMainWindow):
         self.renderer.guide.preview_enabled = bool(self.settings.get("guide_preview", True))
         self.renderer.guide.preview_image = lambda: self.video.preview_image
         self.preview_timer = QTimer(self, timeout=self._next_preview)
+        # a commercial in the preview that ends before the preview moves on: load the next one
+        self.preview_refill = QTimer(self, singleShot=True, timeout=self._refill_preview)
         self._preview_i: int | None = None
         self.menu = TrackMenu()
         self.renderer.menu = self.menu
@@ -512,11 +514,13 @@ class TVWindow(QMainWindow):
     def _stop_preview(self) -> None:
         if self.preview_timer.isActive() or self.video.preview is not None:
             self.preview_timer.stop()
+            self.preview_refill.stop()
             self.video.stop_preview()       # nothing decodes in the background
             self._preview_i = None
             self.renderer.guide.preview_info = None
 
     def _next_preview(self) -> None:
+        self.preview_refill.stop()
         real = self._preview_channels()
         if not real:
             return
@@ -525,18 +529,60 @@ class TVWindow(QMainWindow):
         ch = real[self._preview_i]
         info = {"number": ch.number, "name": ch.name, "title": "", "sub": "", "since": time.monotonic(),
                 "seconds": max(3, int(self.settings.get("guide_preview_seconds", 8)))}
+        self._load_preview(ch, info)
+
+    def _refill_preview(self) -> None:
+        info = self.renderer.guide.preview_info
+        real = self._preview_channels()
+        if not info or info.get("nosignal") or self._preview_i is None or not real:
+            return
+        ch = real[self._preview_i % len(real)]
+        if ch.number != info.get("number"):
+            return
+        info = {k: v for k, v in info.items() if k not in ("bumper", "countdown", "title", "sub")}
+        info.update(title="", sub="")
+        self._load_preview(ch, info)
+
+    def _load_preview(self, ch, info: dict) -> None:
+        """Load what `ch` has on now into the guide's preview window. During a long wait with commercials
+        that is the same commercial TV mode would be playing (fill.py), drawn the same way."""
         now = dt.datetime.now()
+        when = now + dt.timedelta(seconds=0.3)
         try:
-            seg = fs42.segment_at(ch.name, now + dt.timedelta(seconds=0.3))
+            seg = fs42.segment_at(ch.name, when)
         except fs42.NoSignal:
             seg = None
         if seg is None:
             info["nosignal"] = True
             self.video.stop_preview()
         else:
+            fill_plan = None
+            if seg.path.endswith("intermission.png"):
+                try:
+                    seg, fill_plan = self._fill_lookup(ch, seg, when)
+                except Exception as e:
+                    _log.debug("preview fill for %s: %s", ch.name, e)
             prog = fs42.programme_at(ch.name, now)
             if seg.content_type in ("off_air", "sign_off") or (prog and prog.off_air):
                 info["title"] = "Off Air"
+            elif seg.content_type == "commercial" and fill_plan is not None:
+                info["title"] = "Commercials"
+                info["countdown"] = {"title": fill_plan["title"], "ends_at": fill_plan["ends_at"]}
+                what = self._ad_kind(seg.path)
+                if what:
+                    try:
+                        bumper = self._ad_info(ch, seg, what)
+                    except Exception as e:
+                        _log.debug("preview ad for %s: %s", seg.path, e)
+                        bumper = None
+                    if bumper is not None:
+                        info["bumper"] = {"info": bumper, "start": seg.starts_at,
+                                          "dur": max(1.0, (seg.ends_at - seg.starts_at).total_seconds())}
+                # the next commercial, if this one ends before the preview moves on
+                left = info["seconds"] - (time.monotonic() - info["since"])
+                ends_in = (seg.ends_at - now).total_seconds()
+                if 0 < ends_in < left:
+                    self.preview_refill.start(max(50, int(ends_in * 1000)))
             elif seg.path.endswith("intermission.png"):
                 info["title"] = "Intermission"
             elif prog:
@@ -544,13 +590,19 @@ class TVWindow(QMainWindow):
                 info["title"], info["sub"] = prog.title, "  ".join(x for x in (code, ep) if x)
             is_image = seg.path.lower().endswith((".png", ".jpg", ".jpeg"))
             try:
-                self.video.load_preview(seg.path, None if is_image else seg.position_at(now + dt.timedelta(seconds=0.3)),
+                self.video.load_preview(seg.path, None if is_image else seg.position_at(when),
                                         None if is_image else seg.file_end)
             except Exception as e:
                 _log.debug("preview load failed: %s", e)
                 info["nosignal"] = True
         self._apply_guide_audio()
         self.renderer.guide.preview_info = info
+
+    @staticmethod
+    def _ad_kind(path: str):
+        from .. import ads
+
+        return ads.kind_of(path)
 
     def _fill_clips(self, name: str) -> list:
         """The channel's commercials for long waits, [path, seconds] (asked again every few minutes; a
@@ -568,10 +620,11 @@ class TVWindow(QMainWindow):
             self._fill_pools[name] = got = (now + (600 if clips else 120), clips)
         return got[1]
 
-    def _fill_segment(self, ch, seg, when: dt.datetime):
-        """On a timed channel without commercial breaks, a wait of over 65 s plays commercials, with the
-        countdown to the next programme in the bottom-left corner; the last seconds stay the intermission
-        screen. Returns the commercial (as a segment) that is on at `when`, or the intermission's tail."""
+    def _fill_lookup(self, ch, seg, when: dt.datetime):
+        """On a timed channel without commercial breaks, a wait of over 65 s plays commercials; the last
+        seconds stay the intermission screen. Returns (segment, plan): the commercial on at `when` as a
+        segment, or the intermission's tail; plan is None when this wait has no commercials (and the
+        segment is `seg` unchanged). Changes nothing on screen: TV mode and the guide preview share it."""
         from .. import fill
 
         key = (ch.name, seg.starts_at, seg.ends_at)
@@ -580,25 +633,28 @@ class TVWindow(QMainWindow):
             slots = fill.plan(seg.starts_at, seg.ends_at, self._fill_clips(ch.name),
                               int(seg.starts_at.timestamp()) + int(ch.number))
             nxt = self._next_real(ch.name, seg.ends_at) if slots else None
-            f = {"slots": slots, "title": nxt.title if nxt is not None else ""}
+            f = {"slots": slots, "title": nxt.title if nxt is not None else "", "ends_at": seg.ends_at}
             now = dt.datetime.now()
             self._fills = {k: v for k, v in self._fills.items() if k[2] > now}
             self._fills[key] = f
         slots = f["slots"]
         if not slots:
-            return seg
-        self.state.countdown = {"title": f["title"], "ends_at": seg.ends_at}
-        soon = when + dt.timedelta(seconds=0.3)       # don't load a sliver that ends in a moment
-        for s in slots:
-            if s.end > soon:
-                if s.start <= soon:
-                    start = max(s.start, when)
-                    return fs42.Segment(s.path, (start - s.start).total_seconds(), s.seconds, s.start, s.end,
-                                        0.0, "Commercial", "commercial", "video")
-                break
+            return seg, None
+        slot, pos = fill.at(slots, when)
+        if slot is not None:
+            return fs42.Segment(slot.path, pos, slot.seconds, slot.start, slot.end, 0.0, "Commercial",
+                                "commercial", "video"), f
         tail = fill.tail_start(slots, seg.starts_at)
         return fs42.Segment(seg.path, seg.file_pos, seg.file_end, max(seg.starts_at, tail), seg.ends_at,
-                            seg.skip, seg.title, seg.content_type, seg.media_type, seg.is_stream)
+                            seg.skip, seg.title, seg.content_type, seg.media_type, seg.is_stream), f
+
+    def _fill_segment(self, ch, seg, when: dt.datetime):
+        """TV mode: the commercial (or intermission tail) on at `when`, with the countdown to the next
+        programme in the bottom-left corner for the whole wait."""
+        seg, f = self._fill_lookup(ch, seg, when)
+        if f is not None:
+            self.state.countdown = {"title": f["title"], "ends_at": f["ends_at"]}
+        return seg
 
     def _intermission(self, ch, seg, token: int) -> None:
         """Gap before a timed start: music + live countdown to the next programme,
@@ -684,6 +740,14 @@ class TVWindow(QMainWindow):
 
     def _setup_ad(self, ch, seg, what: tuple[str, str]) -> None:
         """A generated commercial, promo, channel ID or break sting: drawn live over its jingle."""
+        self.state.bumper = info = self._ad_info(ch, seg, what)
+        if info is not None:
+            self.state.bumper_start = seg.starts_at
+            self.state.bumper_dur = max(1.0, (seg.ends_at - seg.starts_at).total_seconds())
+
+    def _ad_info(self, ch, seg, what: tuple[str, str]) -> dict | None:
+        """What paint_bumper draws over a generated clip's jingle (None: nothing to draw). Some parts
+        (lineups, a promo's next airing) arrive a moment later from a thread."""
         from .. import ads
 
         kind, key = what
@@ -691,8 +755,7 @@ class TVWindow(QMainWindow):
         if kind == "ad":
             i = int(key) - 1
             if not 0 <= i < len(ads.ADS):
-                self.state.bumper = None
-                return
+                return None
             info["ad"] = ads.ADS[i]
         elif kind == "card":
             data = ads.card_for(seg.path)
@@ -773,9 +836,7 @@ class TVWindow(QMainWindow):
                         info["kind"] = "stay"
             except fs42.NoSignal:
                 pass
-        self.state.bumper = info
-        self.state.bumper_start = seg.starts_at
-        self.state.bumper_dur = max(1.0, (seg.ends_at - seg.starts_at).total_seconds())
+        return info
 
     @staticmethod
     def _art_for(path: str | None) -> dict:

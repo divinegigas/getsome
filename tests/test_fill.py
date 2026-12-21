@@ -129,3 +129,30 @@ def test_fill_channels_need_one_build(env, monkeypatch):
     before = cw.channel_hash(timed, conf)
     monkeypatch.setattr(fill, "FILL_VERSION", "test")
     assert cw.channel_hash(timed, conf) != before
+
+
+def test_at_finds_the_commercial_on_now_and_the_tail():
+    start, end = _gap(600)
+    slots = fill.plan(start, end, POOL, 5)
+    second = slots[1]
+    got, pos = fill.at(slots, second.start + dt.timedelta(seconds=3))
+    assert got == second and pos == pytest.approx(3)
+    # a clip with less than 0.3 s left counts as over: the next one is loaded instead of a sliver
+    got, pos = fill.at(slots, second.end - dt.timedelta(seconds=0.1))
+    assert got == slots[2] and pos == 0
+    # the last seconds are the intermission's tail
+    assert fill.at(slots, end - dt.timedelta(seconds=3)) == (None, 0.0)
+    assert fill.at(slots, slots[-1].end) == (None, 0.0)
+    assert fill.at([], start) == (None, 0.0)
+
+
+def test_preview_and_tv_mode_agree():
+    """The guide preview and TV mode each make the plan from the same gap and pool (seeded by the gap's
+    start and the channel number), so at any moment they pick the same commercial at the same point."""
+    start, end = _gap(1234)
+    seed = int(start.timestamp()) + 53
+    for k in range(0, 1234, 7):
+        when = start + dt.timedelta(seconds=k)
+        tv = fill.at(fill.plan(start, end, POOL, seed), when)
+        guide = fill.at(fill.plan(start, end, [list(c) for c in POOL], seed), when)
+        assert tv == guide

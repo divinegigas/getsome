@@ -337,6 +337,21 @@ class GuideRenderer:
         since = time.monotonic() - info.get("since", 0) if info else 99
         if img is not None and not img.isNull():
             p.drawImage(box, img)
+            ad = info.get("bumper")
+            if ad:
+                # a generated commercial: its picture is drawn live over the jingle, as in TV mode
+                from .bumpers import paint_bumper
+
+                t = (dt.datetime.now() - ad["start"]).total_seconds()
+                if 0 <= t <= ad["dur"] + 0.5:
+                    p.save()
+                    p.setClipRect(box)
+                    p.translate(box.topLeft())
+                    try:
+                        paint_bumper(p, int(box.width()), int(box.height()), ad["info"], t, ad["dur"])
+                    except Exception:
+                        pass
+                    p.restore()
         if img is None or since < 0.35:
             # static between channels (and while the first frame is on its way)
             p.save()
@@ -362,7 +377,12 @@ class GuideRenderer:
             p.setPen(QColor(CYAN))
             p.drawText(QPointF(tx, cap.bottom() - 46 * unit),
                        fm.elidedText(info.get("name", "").upper(), Qt.ElideRight, cap.right() - tx - 14 * unit))
-            line = "  ·  ".join(x for x in (info.get("title", ""), info.get("sub", "")) if x)
+            sub = info.get("sub", "")
+            cd = info.get("countdown")
+            if cd:                          # a long wait with commercials: what's next and how soon
+                left = overlays.countdown_text((cd["ends_at"] - dt.datetime.now()).total_seconds())
+                sub = f"Next: {cd['title']} in {left}" if cd.get("title") else f"Back in {left}"
+            line = "  ·  ".join(x for x in (info.get("title", ""), sub) if x)
             p.setPen(QColor("#ffffff"))
             p.drawText(QPointF(tx, cap.bottom() - 14 * unit),
                        fm.elidedText(line, Qt.ElideRight, cap.right() - tx - 14 * unit))

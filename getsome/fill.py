@@ -196,3 +196,16 @@ def plan(gap_start: dt.datetime, gap_end: dt.datetime, clips: list, seed: int) -
 
 def tail_start(slots: list[Slot], gap_start: dt.datetime) -> dt.datetime:
     return slots[-1].end if slots else gap_start
+
+
+def at(slots: list[Slot], when: dt.datetime, lead: float = 0.3) -> tuple[Slot | None, float]:
+    """The commercial on at `when` and how far into it, or (None, 0) in the intermission's tail. A clip
+    with less than `lead` seconds left counts as over (the next one is loaded instead of a sliver).
+    TV mode and the guide's preview window both use this, so they show the same commercial."""
+    soon = when + dt.timedelta(seconds=lead)
+    for s in slots:
+        if s.end > soon:
+            if s.start <= soon:
+                return s, max(0.0, (when - s.start).total_seconds())
+            break
+    return None, 0.0

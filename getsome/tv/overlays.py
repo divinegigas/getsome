@@ -193,6 +193,7 @@ class OverlayState:
     bumper_start: object = None        # wall-clock datetime the bumper started
     bumper_dur: float = 10.0
     intermission: dict | None = None   # movie-channel filler info (has "ends_at")
+    countdown: dict | None = None      # a long wait with commercials: {"title", "ends_at"} (bottom-left corner)
     locked: bool = False               # restricted channel, PIN not entered: video blurred, sound off
     pin_entry: str | None = None       # digits typed so far while the PIN pad is open
     pin_error: bool = False            # last PIN was wrong
@@ -200,7 +201,8 @@ class OverlayState:
     pin_pick: int | None = None        # digit being chosen with Up/Down (game controller)
 
     def animating(self) -> bool:
-        return (self.guide or self.locked or self.bumper is not None or self.intermission is not None or self.static_shown > 0.001 or self.static_level > 0 or self.channel_fade.opacity() > 0
+        return (self.guide or self.locked or self.bumper is not None or self.intermission is not None
+                or self.countdown is not None or self.static_shown > 0.001 or self.static_level > 0 or self.channel_fade.opacity() > 0
                 or self.banner_fade.opacity() > 0 or bool(self.message))
 
 
@@ -254,6 +256,11 @@ class OverlayRenderer:
             t = (_dt.datetime.now() - s.bumper_start).total_seconds()
             if 0 <= t <= s.bumper_dur + 0.5:
                 paint_bumper(p, w, h, s.bumper, t, s.bumper_dur)
+        if s.countdown is not None and not s.locked:
+            # the INFO banner sits in the same corner: the countdown steps aside while it shows
+            op = 1.0 - s.banner_fade.opacity() if (s.banner_info or s.banner_lines) else 1.0
+            if op > 0.02 and (self.side is None or self.side.mode is None):
+                paint_countdown(p, w, h, s.countdown, op)
         if self.vod is not None and self.vod.mode is not None:
             self.vod.paint(p, w, h)
         if self.mod is not None and self.mod.mode is not None:
@@ -459,4 +466,63 @@ def draw_hud(p: QPainter, info: dict, w: int, h: int, op: float) -> None:
     while yy < y1:
         p.drawLine(QPointF(x0, yy), QPointF(x0 + pw, yy))
         yy += 3
+    p.restore()
+
+
+def countdown_text(remaining: float) -> str:
+    """3:42, or 1:05:09 for an hour or more."""
+    rem = max(0, int(remaining + 0.999))          # 0:01 until the very end, never a stuck 0:00
+    mm, ss = divmod(rem, 60)
+    hh, mm = divmod(mm, 60)
+    return f"{hh}:{mm:02d}:{ss:02d}" if hh else f"{mm}:{ss:02d}"
+
+
+def paint_countdown(p: QPainter, w: int, h: int, info: dict, op: float = 1.0) -> None:
+    """Bottom-left corner during a long wait with commercials: "NEXT  Title  IN 3:42"."""
+    import datetime as _dt
+
+    from PySide6.QtGui import QFontMetricsF
+
+    unit = h / 1080.0
+    remaining = (info["ends_at"] - _dt.datetime.now()).total_seconds()
+    title = info.get("title") or "More great TV"
+    clock = "IN " + countdown_text(remaining)
+    f_small, f_title = font("text", int(30 * unit)), font("text", int(38 * unit))
+    m_small, m_title = QFontMetricsF(f_small), QFontMetricsF(f_title)
+    title = m_title.elidedText(title, Qt.ElideRight, w * 0.42)
+    pad, gap = 24 * unit, 18 * unit
+    lw, tw, cw = m_small.horizontalAdvance("NEXT"), m_title.horizontalAdvance(title), m_small.horizontalAdvance(clock)
+    slant = 26 * unit
+    pw = pad + lw + gap + tw + gap + cw + pad + slant
+    ph = max(m_title.height(), m_small.height()) + 22 * unit
+    x0, y1 = 50 * unit, h - 50 * unit
+    y0 = y1 - ph
+    p.save()
+    p.setOpacity(op)
+    panel = QPainterPath()
+    panel.moveTo(x0, y0)
+    panel.lineTo(x0 + pw, y0)
+    panel.lineTo(x0 + pw - slant, y1)
+    panel.lineTo(x0, y1)
+    panel.closeSubpath()
+    bg = QLinearGradient(0, y0, 0, y1)
+    bg.setColorAt(0.0, QColor(26, 6, 58, 205))
+    bg.setColorAt(1.0, QColor(8, 2, 24, 190))
+    p.fillPath(panel, bg)
+    p.setPen(QPen(QColor(0, 240, 255, 170), 1.5 * unit + 0.5))
+    p.drawPath(panel)
+    p.fillRect(QRectF(x0, y0 - 4 * unit, pw * 0.30, 4 * unit), QColor(PINK))
+    mid = (y0 + y1) / 2
+    x = x0 + pad
+    p.setFont(f_small)
+    p.setPen(QColor(PINK))
+    p.drawText(QPointF(x, mid + (m_small.ascent() - m_small.descent()) / 2), "NEXT")
+    x += lw + gap
+    p.setFont(f_title)
+    p.setPen(QColor(255, 255, 255, 240))
+    p.drawText(QPointF(x, mid + (m_title.ascent() - m_title.descent()) / 2), title)
+    x += tw + gap
+    p.setFont(f_small)
+    p.setPen(QColor(YELLOW))
+    p.drawText(QPointF(x, mid + (m_small.ascent() - m_small.descent()) / 2), clock)
     p.restore()

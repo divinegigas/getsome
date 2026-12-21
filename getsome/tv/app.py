@@ -164,6 +164,8 @@ class TVWindow(QMainWindow):
         self.has_tuned = False          # cable box: nothing tuned yet while waiting for the head-end
         self.prev_index: int | None = None
         self.seg: fs42.Segment | None = None
+        self._fills: dict = {}            # long waits with commercials: (channel, start, end) -> plan
+        self._fill_pools: dict = {}       # channel -> (ask again after, [[path, seconds]…])
         self.token = 0
         self.tuning = False
         self.tune_started = 0.0
@@ -328,6 +330,7 @@ class TVWindow(QMainWindow):
         self.state.guide = False
         self.state.bumper = None
         self.state.intermission = None
+        self.state.countdown = None
         self.menu.close()
         self.music_menu.close()
         self.state.channel_text = str(ch.number)
@@ -357,6 +360,7 @@ class TVWindow(QMainWindow):
         self.corrected = False
         self.state.bumper = None
         self.state.intermission = None
+        self.state.countdown = None
 
         if ch.network_type == GUIDE_TYPE:
             self.seg = None
@@ -441,6 +445,8 @@ class TVWindow(QMainWindow):
             self.seg_timer.start(max(50, int((seg.ends_at - dt.datetime.now()).total_seconds() * 1000)))
             return
 
+        if seg.path.endswith("intermission.png"):
+            seg = self._fill_segment(ch, seg, when)     # a long wait: commercials (fill.py)
         self.seg = seg
         self._setup_bumper(ch, seg)
         if seg.path.endswith("intermission.png"):
@@ -545,6 +551,54 @@ class TVWindow(QMainWindow):
                 info["nosignal"] = True
         self._apply_guide_audio()
         self.renderer.guide.preview_info = info
+
+    def _fill_clips(self, name: str) -> list:
+        """The channel's commercials for long waits, [path, seconds] (asked again every few minutes; a
+        cable box asks the head-end)."""
+        from .. import fill
+
+        now = time.monotonic()
+        got = self._fill_pools.get(name)
+        if got is None or now > got[0]:
+            try:
+                clips = fill.pool(name)
+            except Exception as e:
+                _log.debug("fill pool for %s: %s", name, e)
+                clips = []
+            self._fill_pools[name] = got = (now + (600 if clips else 120), clips)
+        return got[1]
+
+    def _fill_segment(self, ch, seg, when: dt.datetime):
+        """On a timed channel without commercial breaks, a wait of over 65 s plays commercials, with the
+        countdown to the next programme in the bottom-left corner; the last seconds stay the intermission
+        screen. Returns the commercial (as a segment) that is on at `when`, or the intermission's tail."""
+        from .. import fill
+
+        key = (ch.name, seg.starts_at, seg.ends_at)
+        f = self._fills.get(key)
+        if f is None:
+            slots = fill.plan(seg.starts_at, seg.ends_at, self._fill_clips(ch.name),
+                              int(seg.starts_at.timestamp()) + int(ch.number))
+            nxt = self._next_real(ch.name, seg.ends_at) if slots else None
+            f = {"slots": slots, "title": nxt.title if nxt is not None else ""}
+            now = dt.datetime.now()
+            self._fills = {k: v for k, v in self._fills.items() if k[2] > now}
+            self._fills[key] = f
+        slots = f["slots"]
+        if not slots:
+            return seg
+        self.state.countdown = {"title": f["title"], "ends_at": seg.ends_at}
+        soon = when + dt.timedelta(seconds=0.3)       # don't load a sliver that ends in a moment
+        for s in slots:
+            if s.end > soon:
+                if s.start <= soon:
+                    start = max(s.start, when)
+                    return fs42.Segment(s.path, (start - s.start).total_seconds(), s.seconds, s.start, s.end,
+                                        0.0, "Commercial", "commercial", "video")
+                break
+        tail = fill.tail_start(slots, seg.starts_at)
+        return fs42.Segment(seg.path, seg.file_pos, seg.file_end, max(seg.starts_at, tail), seg.ends_at,
+                            seg.skip, seg.title, seg.content_type, seg.media_type, seg.is_stream)
 
     def _intermission(self, ch, seg, token: int) -> None:
         """Gap before a timed start: music + live countdown to the next programme,

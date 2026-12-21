@@ -426,7 +426,8 @@ def conf_hash(conf: dict) -> str:
 def channel_hash(ch: model.Channel, conf: dict) -> str:
     """What a build depends on: the FS42 conf, plus, for channels with commercial breaks, the
     commercials' version and the product-ads setting. So an update that changes the commercials
-    (ads.ADS_VERSION / ads.POOL_VERSION) or a settings change marks those channels "needs build"."""
+    (ads.ADS_VERSION / ads.POOL_VERSION) or a settings change marks those channels "needs build".
+    Timed channels without breaks fill long waits with commercials (fill.py), so they depend on them too."""
     h = conf_hash(conf)
     if has_ads(ch):
         from . import ads
@@ -434,6 +435,16 @@ def channel_hash(ch: model.Channel, conf: dict) -> str:
         extra = (f"{h}|{ads.ADS_VERSION}|{ads.POOL_VERSION}|{_products()}|{ads.commercials_signature()}"
                  f"|{'detect' if ch.black_detect else 'typical'}")
         h = hashlib.sha1(extra.encode()).hexdigest()[:16]
+    else:
+        from . import fill
+
+        if fill.qualifies(ch):
+            # commercials fill its long waits: the same pool, so the same things mark it "needs build"
+            from . import ads
+
+            extra = (f"{h}|fill{fill.FILL_VERSION}|{ads.ADS_VERSION}|{ads.POOL_VERSION}|{_products()}"
+                     f"|{ads.commercials_signature()}|{ch.ad_folder}")
+            h = hashlib.sha1(extra.encode()).hexdigest()[:16]
     return h
 
 
@@ -455,15 +466,24 @@ def write_conf(ch: model.Channel, on_line=None, alt_starts: dict | None = None) 
     """Refresh the show link folders and write the FS42 conf. Returns the conf hash."""
     p = plan(ch)
     _link_all(ch, p, on_line, alt_starts)
-    if has_ads(ch):
+    from . import fill
+
+    if has_ads(ch) or fill.qualifies(ch):
         from . import ads
 
         films = sorted({m for files, _r in p.movie_sets.values() for m in files})
-        ads.link_pool(slug(ch.name), ch.number, [(t, s.folder, s.title) for s, t in p.shows], ch.ad_folder,
-                      films, _products())
+        old = fill.read_manifest(ads_dir(ch))
+        pool = ads.link_pool(slug(ch.name), ch.number, [(t, s.folder, s.title) for s, t in p.shows], ch.ad_folder,
+                             films, _products())
+        if not has_ads(ch):
+            # timed channel without breaks: commercials fill waits of over a minute (fill.py)
+            fill.write_manifest(pool, old)
         if on_line:
-            on_line(f"  commercials: show promos, trivia and lineup cards, {_products()} product ads"
+            on_line(("  commercials for long waits: " if not has_ads(ch) else "  commercials: ")
+                    + f"show promos, trivia and lineup cards, {_products()} product ads"
                     + (", plus your own folder" if ch.ad_folder else ""))
+    else:
+        fill.remove_manifest(ads_dir(ch))
     conf = make_conf(ch, p)
     p = conf_path(ch)
     p.parent.mkdir(parents=True, exist_ok=True)

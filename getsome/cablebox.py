@@ -4,7 +4,7 @@ questions and streams the files.
 
 Activation: settings["cable_box"] = {"host", "port", "token", "name"} (set by pairing in Settings) and
 TV mode calling install(), which reroutes the few functions TV mode asks (fs42.channels/segment_at/
-programme_at/programmes/now_and_next, ads.card_for/promo_for/on_this_day/episode_details,
+programme_at/programmes/now_and_next, ads.card_for/promo_for/on_this_day/episode_details, fill.pool,
 artwork.for_programme, model.load for restricted channels) to the head-end. media(path) turns a
 head-end path into a URL for mpv; fetch(path) downloads a small file (artwork) into a cache.
 Generated media this computer makes itself (bars, static, guide music, beds) stays local.
@@ -274,6 +274,16 @@ def install() -> bool:
                            ("ON THIS DAY", []))
     ads.episode_details = safe(lambda path: tuple(call("episode_details", path)), ("", ""))
     ads.movie_card = safe(lambda path: call("movie_card", path), dict)
+    from . import fill
+
+    def fill_pool(name):
+        try:
+            return call("fill_pool", name)
+        except Unreachable as e:
+            if "unknown call" not in str(e):
+                _log.info("fill pool: %s", e)
+            return []                       # an older head-end: waits keep the intermission screen
+    fill.pool = fill_pool
     from . import programme_info
 
     def details(path):

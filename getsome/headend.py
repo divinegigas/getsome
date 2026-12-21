@@ -186,7 +186,7 @@ def _guide_rows(names, when) -> list[dict]:
 
 
 def _calls() -> dict:
-    from . import ads, artwork, fs42, ondemand
+    from . import ads, artwork, fill, fs42, ondemand
 
     return {
         "info": lambda: _info(),
@@ -203,6 +203,8 @@ def _calls() -> dict:
         "artwork": artwork.for_programme,
         "movie_card": ads.movie_card,
         "programme_details": _programme_details,
+        # commercials for long waits on timed channels without breaks (fill.py)
+        "fill_pool": lambda name: fill.pool(name),
         # On Demand (no FS42 involved, so these don't wait for the schedule lock)
         "ondemand_catalog": lambda: ondemand.catalog(),
         "ondemand_show": lambda folder: ondemand.show_detail(folder),
@@ -218,7 +220,7 @@ def _calls() -> dict:
 # box starting up never waits behind slow schedule queries (3 Dec: a box restarted during a long build
 # timed out on it and came up with only its own channels)
 NO_LOCK = {"info", "ondemand_catalog", "ondemand_show", "ondemand_find", "music_catalog", "book_catalog",
-           "programme_details"}
+           "programme_details", "fill_pool"}
 _roots_cache: tuple[float, list[str]] = (0.0, [])
 
 

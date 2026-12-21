@@ -102,6 +102,8 @@ class MainWindow(QMainWindow):
         ll.addWidget(self.guide_note)
         self.list = QListWidget()
         self.list.setIconSize(QSize(64, 40))
+        self.list.setTextElideMode(Qt.ElideRight)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.currentRowChanged.connect(self._select)
         ll.addWidget(self.list, 1)
         new = button("+ New channel", "primary")
@@ -379,9 +381,13 @@ class MainWindow(QMainWindow):
 
             logging.getLogger("getsome.gui").warning("special channels: %s", e)
             specials = []
-        mine = {c.number for c in self.channels}
-        # a special channel on a number that one of your channels uses doesn't show there in TV mode
-        rows: list = list(self.channels) + [sp for sp in specials if not sp.number or sp.number not in mine]
+        mine = {c.number: c for c in self.channels}
+        # a special channel on a number that one of your channels uses doesn't show there in TV mode: still
+        # listed (its settings live here), saying so
+        for sp in specials:
+            if sp.number and sp.number in mine:
+                sp.detail = f"not shown: your “{mine[sp.number].name}” is on {sp.number}"
+        rows: list = list(self.channels) + list(specials)
         rows.sort(key=lambda r: (r.number == 0, r.number))
         self.rows = rows
         for r in rows:
@@ -393,6 +399,7 @@ class MainWindow(QMainWindow):
                 it = QListWidgetItem(f"{r.name}\n{r.subtitle}")
                 img = overlays.neon_image(str(r.number) if r.number else "OFF", "numbers", 30, overlays.CYAN)
             it.setIcon(QIcon(QPixmap.fromImage(img)))
+            it.setToolTip(it.text().replace("\n", " · "))
             it.setSizeHint(QSize(280, 54))
             self.list.addItem(it)
         if cur is not None:
@@ -403,11 +410,14 @@ class MainWindow(QMainWindow):
                 self.list.setCurrentRow(same)
         self.list.blockSignals(False)
         if self.mode == CURRENT:
-            self.guide_note.setText(self._guide_text() + getattr(self, "_upkeep_note", ""))
-        elif self.mode == FUTURE:
-            self.guide_note.setText("The Future schedule: nothing here is on the air until you export it.")
-        else:
-            self.guide_note.setText("The schedule your last export replaced. Restore it to put it back on the air.")
+            # the built-in channels have their own rows now, so this only says what's going on (cable box, upkeep)
+            from .. import cablebox
+
+            box = self._guide_text() if cablebox.config() else ""
+            self.guide_note.setText((box + getattr(self, "_upkeep_note", "")).strip())
+        else:                                  # the note next to the tabs says what this tab is
+            self.guide_note.setText("")
+        self.guide_note.setVisible(bool(self.guide_note.text()))
         changed = [c for c in self.channels if self._state(c)[0] in ("not built", "needs build")]
         self.build_all_btn.setText(f"Build all changed ({len(changed)})" if changed else "Everything is built")
         self.build_all_btn.setEnabled(bool(changed))

@@ -772,7 +772,17 @@ schedule** (were per box) "as long as that won't break the back end".
   refusing another schedule in-process, blank Future, copy → export → restore with conf/database/symlink paths
   checked at every step, media untouched, specials moving with the schedules, built marks carried over, a held
   lock stopping a swap, the swap seen by TV mode, the head-end's specials on a box, links to the news helper.
-  **Not run here: the setup window itself, a real FS42 build in Future, TV mode re-tuning, a real cable box.**
+  **Trial run in the sandbox (21 Dec, demo library, offscreen/Xvfb):** the setup window's tabs and every special row's
+  panel (On Demand saved only its own keys), Future blank → Copy current (all "built") → rename + renumber + build
+  a channel and build a new one in Future (child process) → On Demand number changed in Future only → delete a built
+  Future channel → Current untouched throughout → Export (all "on the air", FS42 lists the new line-up, no database
+  cell or conf points into `schedules/`, 75 programmes' files and a commercial channel's 80 segments all exist,
+  built marks match) → Last tab → Restore (back as it was, no lock files left). TV mode (Xvfb) noticed an export
+  within 3 s ("the schedule was swapped") and re-tuned. The head-end's `info` carries `specials` and `schedule`, and
+  its signature changes on export. **Still needs real machines:** the head-end service restarting on the owner's PC,
+  a real cable box re-tuning and playing the live channels from the head-end's settings, a big real library (copy
+  time on btrfs vs. other file systems).
+  A built-in channel whose number one of your channels uses is still listed, saying "not shown: your “X” is on N".
 - **Ideas not built:** a brand-new Future channel with an in-order show starts at its start episode (like any new
   channel); only "Copy current" keeps places. Print schedule for Future.
 

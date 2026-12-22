@@ -30,6 +30,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | Commercials for long waits (21 Dec) | ✅ **confirmed by the owner (21 Dec) on the head PC and the cable box** (v2026.12.21.3; a box needs the update too) · the guide preview showing them is 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
+| Play counts kept through a Build (22 Dec) | 🔨 built, waiting on the owner's test: shuffled films and episodes carry on with their "fewest plays first" rotation after a Build instead of starting over, and films new to a channel come first; see "Play counts kept through a Build" |
 | Schedule tabs (21 Dec) | 🔨 built, waiting on the owner's test: the setup window has Current / Future / Last tabs; Future is a whole second schedule (make, edit, build) that Export puts on the air at once, the old one kept on Last to restore; special channels listed with their settings; On Demand and the live channels belong to the schedule and go to the cable boxes; see "Schedule tabs" |
 | Regular Steam for channel 97 (12 Dec) | ✅ **confirmed by the owner (21 Dec)**: channel 97 installs Fedora's Steam (adds RPM Fusion if needed, asks for the password), Settings → System & fixes → "Remove Flatpak Steam…" / "Install regular Steam…"; see "Steam (channel 97)" |
 | RetroDECK on channel 98 (9 Dec) | ✅ **confirmed by the owner** (v2026.12.09.3): install, existing folder and art found, screen switch, back to the cable on exit (also when RetroDECK's ES-DE crashes on quit, which it does on this PC: SIGSEGV in es-de, RetroDECK's side), RetroArch games fine; Cemu too heavy for the GTX 950, DuckStation/PCSX2 need the owner's own setup (BIOS etc.), later. Open offer: copy old `roms/<system>/gamelist.xml` files to ES-DE's gamelists folder (ES-DE ignores them in roms/). Built: tune to 98, OK installs RetroDECK (Flathub), a remote-friendly drive picker finds an existing `retrodeck` folder, remembered drives are mounted at every start; not in XCable; see "RetroDECK (channel 98)" |
@@ -662,6 +663,8 @@ OK confirms (the pending digit counts). Not remappable yet (keymap.json is keybo
 - If a schedule expired while the external drive is unplugged, the upkeep rebuild fails (logged) and the
   channel stays off air until the drive is back and the setup window or TV mode is opened again.
 - With a small selection, FS42's random pick can repeat a film twice in a row.
+- A film in a channel's films **and** in a time block's films is two pools (tags `Movies`, `Movies_<block>`),
+  each with its own play count, so it can air from each within a short time (see "Play counts kept through a Build").
 - With very short content (under about 15 min), timed channels quantize to 5-minute starts (FS42 `_calc_target_duration`).
 - The guide fetches at most 40 programmes per row; fine for real lengths, but cluttered with tiny demo clips.
 - Multi-episode files take the first `<episodedetails>` block for their numbering.
@@ -718,6 +721,32 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## Play counts kept through a Build (22 Dec, owner's request)
+Owner: a movie channel felt shuffled but one film came back within two days while others in the same
+series hadn't played; "play counts maybe should persist, that way new films get the priority".
+
+**How FS42 picks** (read from the code): every shuffled slot takes the films (or episodes) of its tag,
+fewest plays first, ties at random (`Catalog.find_candidate` / `_lowest_count`). The first pick in a slot may
+run up to 23 hours and getsome sets no min/max length, so length doesn't narrow the pick; sibling-channel
+exclusion never applies (each channel has its own `content_dir`). A play is counted when it is
+**scheduled** (`update_play_counts` after each `-w`), a week at a time. A schedule starts at midnight on
+the build day; upkeep adds a week when under 3 days are left (so 3 to 10 days ahead).
+
+**The bug:** `station_42.py -r` (every Build, and `fs42.rebuild_all`) rewrites the channel's catalog rows
+with count 0 (`CatalogAPI.set_entries` deletes, then inserts), so every Build, including upkeep's rebuild of
+an expired channel, restarted the rotation and a film that had just played was eligible at once.
+
+**Fix** (`getsome/playcounts.py`, no FS42 change): `builder.build_channel` saves the counts before the
+rescan and writes them back after it (matched by tag and real file, so renamed links or a renamed channel
+still match); `fs42.rebuild_all` does the same. The plays FS42 counted for the part of the old schedule a
+rebuild replaces (blocks from midnight today on, which `-x` deletes and `-w` picks again) are taken off, and
+the line-up pass does the same before its own `-x`/`-w` (`playcounts.forget_schedule`). Files new to a
+channel start at 0 and come first; every tag keeps its own count (shows' shuffled episodes and the
+commercial pools included). Tests: `tests/test_playcounts.py` (uses FS42's own catalog code on a temp DB).
+
+**Still possible:** a film in the channel's films and in a time block's films airs from both pools. If the
+owner wants, the block's pick could skip films the channel's own pool played recently (not built).
 
 ## Commercials for long waits (21 Dec, owner's request)
 Owner: on channels, movie channels included, whose start times are on the hour (or the hour and half hour)

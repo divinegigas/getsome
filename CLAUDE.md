@@ -85,6 +85,7 @@ getsome/channel_writer.py  Channel -> plan (tags) -> FS42 conf with hourly slots
 getsome/builder.py       build + sequence line-up with the clock
 getsome/schedules.py     Current / Future / Last schedules: copy, erase, export (swap + path rewrite), restore; GUI gui/schedule_tabs.py
 getsome/upkeep.py        keep schedules ahead of the clock (extend / rebuild expired), shared lock
+getsome/playcounts.py    keep FS42's play counts (shuffle rotation) through a Build's catalog rescan
 getsome/cleanup.py       find/fix leftover, broken, empty, duplicate-number channels
 getsome/autopop.py       auto-create channels: group shows/films by genre, rating, decade; names, styles (GUI: gui/autopop_dialog.py)
 getsome/artwork.py       finds poster/fanart/logo/episode-thumb art next to shows and films

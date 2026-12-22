@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import channel_writer as cw
-from . import fs42, model
+from . import fs42, model, playcounts
 
 _log = logging.getLogger("getsome.builder")
 Log = Callable[[str], None]
@@ -302,10 +302,16 @@ def build_channel(ch: model.Channel, log: Log = print, step: Callable[[str], Non
 
     ads = cw.has_ads(ch)
     read = ["-r", name] if ads else ["-r", name, "--skip_chapter_scan"]
+    # FS42's rescan sets every play count to 0: keep them, so shuffled films and episodes carry on
+    # with their rotation (and new ones come first) instead of starting over (see playcounts.py)
+    plays = playcounts.save(ch.built_name or ch.name)
     step("reading episode lengths" + (" and chapter markers" if ads else "") + " (only new files take time)")
-    _run(read, log)
-    if _check_lengths(ch, log, step):
-        _run(read, log)                 # again, with the corrected lengths (quick: nothing new to read)
+    try:
+        _run(read, log)
+        if _check_lengths(ch, log, step):
+            _run(read, log)             # again, with the corrected lengths (quick: nothing new to read)
+    finally:
+        playcounts.restore(name, plays)
     if ads:
         _find_breaks(ch, plan, log, step)
     _run(["-x", name], log)
@@ -353,6 +359,7 @@ def build_channel(ch: model.Channel, log: Log = print, step: Callable[[str], Non
         if not shifts:
             break
         step("lining up in-order shows with the clock" + (" (fine-tuning)" if attempt else ""))
+        playcounts.forget_schedule(name)    # its picks are about to be thrown away and made again
         _run(["-x", name], log)
         for tag, (seq_name, idx, n) in want.items():
             base[tag] = (base[tag] - shifts.get(tag, 0)) % n

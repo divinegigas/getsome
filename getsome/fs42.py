@@ -378,9 +378,16 @@ def rebuild_all(on_line: Callable[[str], None] | None = None, names: list[str] |
     only needed for commercial breaks (phase 6). Episode lengths are cached by
     FS42, so only new files are probed on later builds.
     """
+    from . import playcounts
+
     names = list(names or [])
+    # the rescan sets play counts to 0: keep them (see playcounts.py)
+    plays = {n: playcounts.save(n) for n in (names or playcounts.stations())}
     for args in (["-r", *names, "--skip_chapter_scan"], ["-x", *names], ["-w", *names]):
         rc = run_station42(args, on_line)
+        if args[0] == "-r":
+            for n, counts in plays.items():
+                playcounts.restore(n, counts)
         if rc != 0:
             return rc
     return 0

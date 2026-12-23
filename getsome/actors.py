@@ -33,6 +33,7 @@ import secrets
 import threading
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 from pathlib import Path
 
@@ -282,14 +283,23 @@ _ACTORISH = ("actor", "actress", "comedian", "voice", "filmmaker", "director", "
 
 
 def _wiki_summary(name: str, hosts: list[str]) -> dict:
+    """{} when Wikipedia answered but has no page for this actor; raises when it couldn't be reached at all
+    (so nothing is saved and the page can offer the lookup again)."""
+    answered, last_err = False, None
     for title in (name, f"{name} (actor)", f"{name} (actress)"):
         url = f"https://{WIKI_HOST}/api/rest_v1/page/summary/" + urllib.parse.quote(title.replace(" ", "_"), safe="")
         try:
             data = json.loads(_get(url, hosts, 1 << 20).decode("utf-8", "replace"))
+            answered = True
         except NotAllowed:
             raise
+        except urllib.error.HTTPError as e:     # 404: no page by that title, which is an answer
+            answered = answered or e.code == 404
+            last_err = e
+            continue
         except Exception as e:
             _log.info("wikipedia %s: %s", title, e)
+            last_err = e
             continue
         if data.get("type") == "disambiguation":
             continue
@@ -297,6 +307,8 @@ def _wiki_summary(name: str, hosts: list[str]) -> dict:
         if desc and not any(w in desc for w in _ACTORISH):
             continue
         return data
+    if not answered and last_err is not None:
+        raise last_err
     return {}
 
 

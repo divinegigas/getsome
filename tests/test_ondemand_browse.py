@@ -301,3 +301,14 @@ def test_catalog_reads_tags_collection_cast_channels_without_going_online(env, n
     assert s["studio"] == "A Network"
     assert {t["id"] for t in actors.page("Lead Star", cat["items"])["titles"]} == {m["id"], s["id"]}
     assert no_network == []
+
+
+def test_unreachable_site_saves_nothing_so_it_can_ask_again(env, monkeypatch):
+    def fake_open(req, timeout=0):
+        raise OSError("network is unreachable")
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    tok = actors.grant("Lead Star", [actors.WIKI_HOST, actors.WIKI_IMG_HOST])
+    with pytest.raises(OSError):
+        actors.fetch("Lead Star", tok)
+    assert actors.cached_info("Lead Star") == {}
+    assert "failed" in (env / "data" / "logs" / "actor_fetch.log").read_text()

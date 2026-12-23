@@ -18,7 +18,11 @@ scheduling and playback engine and adding a proper GUI and polish.
   Their online part is a separate helper process (`newsfeed.py`) that pipes the stream to TV mode. **Third (owner, 9 Dec):
   channel 98 installs RetroDECK** from Flathub when the owner presses OK (playing is offline), **and channel 97 opens
   Steam** in Big Picture (installs Fedora's `steam`, adding RPM Fusion if needed, if there's no Steam; owner, 12 Dec:
-  the regular Steam, not the Flatpak). Nothing else goes online (apart from Check for updates).
+  the regular Steam, not the Flatpak). Nothing else goes online (apart from Check for updates). **Fourth (owner, 23 Dec): On Demand actor lookup**
+  (`actors.py`): only when the owner presses "Fetch from the internet" on an actor's page AND says yes to a
+  confirm box naming the sites; never in the background, at startup, in a Build or upkeep ("I don't want a
+  backdoor"). `actors.fetch()` needs a one-time `actors.grant()` token; only the TV confirm box calls `grant()`.
+  Keep it that way, and keep the tests in `tests/test_ondemand_browse.py` passing.
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
 - **Channel line-up:** 1 VacuumTube, 97 Steam, 98 RetroDECK (none of them in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
   5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels, 70–73 and 77–79 the owner's own live channels (when on).
@@ -89,6 +93,8 @@ getsome/playcounts.py    keep FS42's play counts (shuffle rotation) through a Bu
 getsome/cleanup.py       find/fix leftover, broken, empty, duplicate-number channels
 getsome/autopop.py       auto-create channels: group shows/films by genre, rating, decade; names, styles (GUI: gui/autopop_dialog.py)
 getsome/artwork.py       finds poster/fanart/logo/episode-thumb art next to shows and films
+getsome/subgenres.py     On Demand's finer genre rows (Treasure hunts, Martial arts...): rules + owner's overrides (GUI: gui/subgenre_dialog.py)
+getsome/actors.py        On Demand cast + actor pages: NFO cast, .actors photos, the ask-first lookup (grant/fetch), its cache and log
 getsome/ondemand.py      On Demand data: catalog of the library (+NFO, art, restrictions), show episodes, viewing history
 getsome/musiclib.py      Music On Demand data: music folders scan (mutagen tags), albums/artists, covers, history, visualizer analysis
 getsome/booklib.py       Audiobooks data: books (folders or .m4b chapters), authors, narrators, descriptions, places per book

@@ -722,6 +722,65 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
 
+## On Demand browsing: tabs, finer genres, cast and actor pages (23 Dec, owner's request; NOT yet tested by the owner)
+Owner's asks: Movies and TV tabs each with their own rows and search; finer genres because Action and Adventure
+are too wide (hundreds of titles, mostly the same ones) while keeping the existing genre tags; an info panel with
+the top-billed cast; actor pages with photos and every other title that actor is in on the service; actor info
+local first, and an internet lookup only if it "asks before accessing any internet and can't be used without that
+prompt. I don't want a backdoor". Built on branch `claude/ondemand-browse` (not pushed when written).
+
+**What the owner sees (TV mode, On Demand)**
+- Tabs HOME · MOVIES · TV SHOWS next to the logo. ▲ on the top row puts the cursor on the tabs (◀▶ switch),
+  ▲ again opens search (so "up twice = search" still holds), ▼ / OK back to the rows. Home is the old mix,
+  unchanged. Search covers only the tab's kind and now also matches actors, sub-genres and film series.
+- Movies / TV shows rows, in order (a row is skipped when the data isn't there): Continue watching, Favourites,
+  Recently added, Unwatched (only once something's been watched), Collections (films; tiles per NFO `<set>`
+  with 2+ films), the top 8 genres (all of a title's genres now, not the first 3), sub-genre rows (up to 16 with
+  `subgenres.MIN_ROW` = 5+ titles), "More genres" (a tile for every sub-genre with 3+), Short films · under 100
+  min (films, owner's definition), Family (rating tiers family + pg) and Grown-up (mature), Decades, Studios /
+  Networks (NFO `<studio>`, 3+ titles), Your channels (the owner's channels a title is on, 2+).
+- Shelf tiles (Collections, More genres, Decades, Studios, Your channels) open a poster grid page (mode "grid").
+- Show/film page: new "ⓘ Cast & info" button (and INFO on the remote, also from home and grids) → info page
+  (mode "info"): poster, meta, all genres, "Browse in" sub-genres, studio/network, series, channels, plot, and the
+  top-billed cast strip (photo or initials, name, role). OK on someone → actor page (mode "actor"): photo, bio if
+  one was looked up, and "On your service": every title with that name in its cast (shows' tvshow.nfo cast and
+  films' cast; episode guest stars are NOT included, it would mean reading every episode NFO), with roles. OK on
+  a title → its page; BACK walks back through actor → info → title (`self.nav` stack of page snapshots).
+
+**Finer genres** (`getsome/subgenres.py`, no Qt, no network): ~50 rules from (1) genre pairs (Action+Comedy →
+Action comedies...), (2) NFO `<tag>` / `<keyword(s)>` (TinyMediaManager can write TMDB keywords as tags), (3) whole
+words in the plot only when a title has no tags. Anime (genre/tag "anime", or Animation + country Japan) gets
+Anime + Shonen/Shojo/Seinen/Josei from tags and is kept out of the cartoon rows. The owner can replace a title's
+list in setup: Settings → On Demand → "Sort titles…" (`gui/subgenre_dialog.py`), saved in
+`data/ondemand_subgenres.json` (never the media or NFOs); "Back to automatic" undoes it. Changing the rules: bump
+`subgenres.VERSION` (part of the catalog key). How well the rules fit the owner's real library is unchecked: it
+depends on whether their NFOs carry tags; if they don't, a TinyMediaManager rescrape with keywords-as-tags helps.
+
+**Catalog** (`ondemand.CATALOG_VERSION` 2, so it rebuilds once): items gain `tags`, `country`, `studio` (films
+too), `collection`, `cast` (top 15 by NFO `<order>`: name, role, local `photo`, `photo_url` = an https `<thumb>`
+from the NFO, which is never opened by itself), `channels` ([number, name]), `subgenres`, `subgenres_auto`.
+The cable box gets all of it with the catalog (no new head-end calls); photos load through `/f/` like posters.
+
+**Actor info and the internet** (`getsome/actors.py`): photos from NFO `<thumb>` files and the media's
+`.actors/First_Last.jpg` (Kodi/TinyMediaManager). For someone with no bio saved, the actor page shows
+"⇩ Fetch from the internet". OK on it opens a confirm box (default **No**) naming every site it will contact
+(en.wikipedia.org page summaries, no account or key; the photo from the NFO's own picture address, or Wikipedia's
+picture server). Only "Yes" calls `actors.grant()` (the only caller, `tv/ondemand.py _fetch_actor`), which returns a
+one-time token for that actor and those hosts, valid 2 minutes; `actors.fetch()` refuses without it before any
+connection, checks the host of every request and redirect against the named sites, and saves the result in
+`data/ondemand_actors/` (never asks about that actor again). Every lookup is appended to
+`data/logs/actor_fetch.log`. Settings → On Demand: "Show “Fetch from the internet” on actor pages"
+(`ondemand_actor_fetch`, default on; the head-end's setting reaches boxes through `info`, and off on either hides
+it), "Forget fetched actor info…", "Show the lookup log…". TV mode's picture loader refuses web addresses.
+On a cable box the lookup runs on the box (where the owner said yes) and is kept there.
+
+**Tests**: `tests/test_ondemand_browse.py` (19): sub-genre splits, overrides, cast order and photos, actor matching
+across titles and name spellings, and no network without the confirm (patched sockets/urlopen; wrong actor,
+used or expired token, setting off, unnamed host, redirect). Screens were rendered offscreen at 1920x1080 in both
+editions with an invented library (tabs, rows, shelves, grid, info, actor page, confirm box, BACK chain).
+**Not tested**: real TV mode with mpv (the sandbox has no libmpv), previews/corner player on the new pages, a
+real remote, a real library's NFOs, a live Wikipedia lookup (the build sandbox could not reach it; an unreachable site saves nothing, so the button stays), a cable box.
+
 ## Play counts kept through a Build (22 Dec, owner's request)
 Owner: a movie channel felt shuffled but one film came back within two days while others in the same
 series hadn't played; "play counts maybe should persist, that way new films get the priority".

@@ -723,6 +723,7 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
 
 ## On Demand browsing: tabs, finer genres, cast and actor pages (23 Dec, owner's request; released v2026.12.23, owner tested it the same day: genres, cast and lookup "so much better")
+**Change (23 Dec, owner):** OK on a Continue watching tile (every tab) now opens the title's page instead of resuming: the Resume button is first and highlighted (one more OK carries on), a show's episode strip sits on that episode, and Cast & info is on the same row. `open_details(..., focus_episode=False)`.
 **Fix (23 Dec, owner):** the info page's cast row showed a looked-up portrait only after opening the actor. `OnDemand._cast_photos()` now fills each person's picture from the info files / .actors folder, else the saved lookup (`actors.cached_info`, files only), when the page opens and again when you come BACK from an actor's page.
 Owner's asks: Movies and TV tabs each with their own rows and search; finer genres because Action and Adventure
 are too wide (hundreds of titles, mostly the same ones) while keeping the existing genre tags; an info panel with
@@ -1274,7 +1275,7 @@ session as the channels; the Android box has no On Demand.
   Settings → On Demand → "Clear viewing history…".
 - **Screens** (`getsome/tv/ondemand.py`, `OnDemand`, owned by `TVWindow.vod`, painted by `OverlayRenderer`
   before the static): modes `promo` (the channel), `home` (backdrop + rows: Continue watching (16:9 tiles,
-  OK resumes directly, MENU removes), Recently added, TV shows, Movies, top genres with ≥4 titles, and a
+  OK opens the title's page with Resume highlighted (since 23 Dec), MENU removes), Recently added, TV shows, Movies, top genres with ≥4 titles, and a
   "Restricted" PIN tile when some are hidden), `details` (buttons Play/Resume/From the first episode or
   Resume/Start over/Mark watched; season tabs; episode strip; MENU toggles watched), `play` (OSD with bar;
   OK pause; Left/Right skip 10 s, then 30 s, then 60 s while pressed repeatedly, one seek 650 ms after the

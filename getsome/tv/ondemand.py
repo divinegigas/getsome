@@ -1145,11 +1145,14 @@ class OnDemand:
         self.win.video.seek_abs(target)
 
     # -------------------------------------------------------------- details
-    def open_details(self, item: dict, episode: str = "", back: str = "home") -> None:
+    def open_details(self, item: dict, episode: str = "", back: str = "home", focus_episode: bool = True) -> None:
+        """A show's or film's page. episode: open the episode strip on that episode (and put the cursor on it,
+        unless focus_episode is False: then the Play/Resume button keeps it)."""
         self._pv_stop(music=False)
         self.mode = "details"
         self.det = {"item": item, "detail": None, "eps": [], "focus": "buttons", "btn": 0, "season": 0,
-                    "ep": 0, "ep_x": _Ease(), "loading": item["kind"] == "show", "want": episode, "back": back}
+                    "ep": 0, "ep_x": _Ease(), "loading": item["kind"] == "show", "want": episode, "back": back,
+                    "focus_episode": focus_episode}
         if not self.bgm:
             self._bgm_start()
         if item["kind"] == "show":
@@ -1182,7 +1185,7 @@ class OnDemand:
                 if e["path"] == want:
                     d["season"], d["ep"] = si, ei
                     d["ep_x"].v = d["ep_x"].target = max(0, ei - 1)
-                    if d.get("want"):
+                    if d.get("want") and d.get("focus_episode", True):
                         d["focus"] = "episodes"
         self._refresh_details()
         self._dirty = True
@@ -1465,9 +1468,10 @@ class OnDemand:
             elif e.get("group"):
                 self.open_grid(e["group"]["title"], e["group"]["items"])
             elif e.get("cont"):
-                it = e["item"]
-                ep = None
-                self.play(it, e["path"], e["resume"], ep, back_to="home")
+                # owner, 23 Dec: Continue watching opens the title's page (Resume highlighted, so one more OK
+                # carries on), to look at the cast or pick another episode first
+                self.open_details(e["item"], episode=e["path"] if e["item"]["kind"] == "show" else "",
+                                  focus_episode=False)
             else:
                 self.open_details(e["item"])
         elif action == "info":
@@ -2312,7 +2316,7 @@ class OnDemand:
         elif e and e.get("group"):
             hint += "see them all"
         elif e and e.get("cont"):
-            hint += "resume    INFO details    MENU remove from row"
+            hint += "details (Resume is first)    INFO cast & info    MENU remove from row"
         elif e and e.get("lock"):
             hint += "enter PIN"
         else:

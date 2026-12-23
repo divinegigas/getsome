@@ -1018,6 +1018,31 @@ class SettingsDialog(QDialog):
         lay.addWidget(hint("Previews play in the big picture at the top of On Demand when you rest on a title, "
                            "then carry on full screen as the real thing. Changes apply the next time TV mode "
                            "starts."))
+        row = QHBoxLayout()
+        sort_b = button("Sort titles…")
+        sort_b.clicked.connect(self._sort_titles)
+        row.addWidget(sort_b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(hint("Movies and TV shows have rows for finer genres (Treasure hunts, Martial arts, Food and "
+                           "cooking…), made from each title's genres, tags and plot. “Sort titles…” moves a title "
+                           "into other rows by hand; your files aren't changed."))
+        self.od_fetch = QCheckBox("Show “Fetch from the internet” on actor pages")
+        self.od_fetch.setChecked(bool(self.s.get("ondemand_actor_fetch", True)))
+        lay.addWidget(self.od_fetch)
+        row = QHBoxLayout()
+        forget_b = button("Forget fetched actor info…")
+        forget_b.clicked.connect(self._forget_actors)
+        row.addWidget(forget_b)
+        log_b = button("Show the lookup log…")
+        log_b.clicked.connect(self._actor_log)
+        row.addWidget(log_b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(hint("Actor photos and details come from your info files and .actors folders first. For "
+                           "someone with nothing saved, the actor's page can offer a button to look them up. "
+                           "It always asks first and names the sites, never runs by itself, and every lookup is "
+                           "logged. Untick this to hide the button everywhere (on cable boxes too)."))
 
         # VacuumTube, RetroDECK, Steam and the live channels: one section each (the setup window's channel list
         # shows each on its own), still together on the Main tab here
@@ -1515,7 +1540,8 @@ class SettingsDialog(QDialog):
             "and controllers. Tune to this channel and it opens; close it (BACK on its home screen, or Select / "
             "View on a game controller) and you're back on the cable. If it isn't on this computer, the channel "
             "offers to download it (from its GitHub page; the Flatpak from Flathub if the download won't run). "
-            "This channel and the news channels (below) are the only parts of the app that use the internet."
+            "This channel and the news channels (below) are the only parts of the app that use the internet by "
+            "themselves (On Demand's actor lookup only goes online when you say yes on screen)."
             + (f" Channel {taken.number} is “{taken.name}” at the moment, so it keeps that number." if taken else "")))
 
     def _retrodeck_ui(self, lay) -> None:
@@ -1981,6 +2007,41 @@ class SettingsDialog(QDialog):
         if r == QMessageBox.Yes:
             musiclib.clear_history()
 
+    def _sort_titles(self) -> None:
+        from .subgenre_dialog import SubgenreDialog
+
+        SubgenreDialog(self).exec()
+
+    def _forget_actors(self) -> None:
+        from .. import actors
+
+        r = QMessageBox.question(self, "Forget fetched actor info",
+                                 "Delete the actor photos and details looked up from the internet on this "
+                                 "computer?\n(Their pages will offer the lookup again.)")
+        if r == QMessageBox.Yes:
+            n = actors.forget_all()
+            QMessageBox.information(self, "Forget fetched actor info", f"Removed {n} looked-up actor"
+                                    f"{'' if n == 1 else 's'}.")
+
+    def _actor_log(self) -> None:
+        f = paths.data_dir() / "logs" / "actor_fetch.log"
+        try:
+            text = f.read_text()[-20000:]
+        except OSError:
+            text = ""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Actor lookups")
+        dlg.resize(820, 480)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(hint("Every time an actor was looked up on the internet: when, who, and which sites."))
+        box = QPlainTextEdit(text or "No lookups yet.")
+        box.setReadOnly(True)
+        lay.addWidget(box, 1)
+        ok = button("Close", "primary")
+        ok.clicked.connect(dlg.accept)
+        lay.addWidget(ok, 0, Qt.AlignRight)
+        dlg.exec()
+
     def _clear_ondemand(self) -> None:
         from .. import ondemand
 
@@ -2029,6 +2090,7 @@ class SettingsDialog(QDialog):
         self.s["ondemand_preview_for"] = self.od_for.value()
         self.s["ondemand_music_volume"] = self.od_music.value()
         self.s["ondemand_preview_volume"] = self.od_pvol.value()
+        self.s["ondemand_actor_fetch"] = self.od_fetch.isChecked()
         self.s["guide_music"] = self.gmusic.currentData()
         self.s["guide_preview"] = self.gpreview.isChecked()
         self.s["guide_audio"] = self.gaudio.currentData()

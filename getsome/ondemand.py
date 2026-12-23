@@ -32,7 +32,7 @@ from . import paths
 
 _log = logging.getLogger("getsome.ondemand")
 
-CATALOG_VERSION = 1
+CATALOG_VERSION = 2          # 2: tags, country, collection, cast, channels, sub-genres (23 Dec)
 DONE_FRACTION = 0.93          # past this much of a file it counts as watched...
 DONE_REMAINING = 150          # ...or with this many seconds (end credits) left
 MIN_RESUME = 45               # less than this far in: start from the beginning next time
@@ -61,6 +61,40 @@ def _year(xml: str, fallback_name: str = "") -> int | None:
             return int(v)
     m = re.search(r"\((\d{4})\)", fallback_name)
     return int(m.group(1)) if m else None
+
+
+def _all(xml: str, tag: str) -> list[str]:
+    from .media_index import _unescape
+
+    out = []
+    for m in re.findall(rf"<{tag}(?:\s[^>]*)?>\s*(.*?)\s*</{tag}>", xml or "", re.S | re.I):
+        v = _unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m))).strip()
+        if v and v not in out:
+            out.append(v)
+    return out
+
+
+def _tags(xml: str) -> list[str]:
+    """NFO <tag> (TinyMediaManager can write TMDB keywords there) and Kodi-style <keywords>."""
+    out = _all(xml, "tag")
+    for k in _all(xml, "keyword") + _all(xml, "keywords"):
+        out += [x.strip() for x in k.split(",") if x.strip()]
+    seen, res = set(), []
+    for t in out:
+        if t.lower() not in seen:
+            seen.add(t.lower())
+            res.append(t)
+    return res[:60]
+
+
+def _collection(xml: str) -> str:
+    """A film's series ("set" in Kodi / TinyMediaManager NFOs): <set><name>X</name></set> or <set>X</set>."""
+    m = re.search(r"<set(?:\s[^>]*)?>(.*?)</set>", xml or "", re.S | re.I)
+    if not m:
+        return ""
+    inner = m.group(1)
+    name = _tag(inner, "name") if "<name" in inner.lower() else _tag(xml, "set")
+    return name.strip()
 
 
 def _added(*paths_: Path) -> float:
@@ -105,6 +139,27 @@ def _restricted_map() -> dict[str, list[int]]:
     return out
 
 
+def _channel_map() -> dict[str, list[list]]:
+    """Real path of every show folder / film -> [[number, name], ...] of the owner's channels it's on
+    (On Demand's "Your channels" shelf)."""
+    from . import model
+
+    out: dict[str, list[list]] = {}
+    try:
+        chans = model.load()
+    except Exception:
+        return out
+    for c in chans:
+        items = [sh.folder for sh in c.all_show_refs()] + list(c.movies)
+        for b in c.blocks:
+            items += list(b.movies)
+        for it in items:
+            lst = out.setdefault(_real(it), [])
+            if all(x[0] != c.number for x in lst):
+                lst.append([c.number, c.name])
+    return out
+
+
 # ------------------------------------------------------------------ catalog
 
 def _catalog_file() -> Path:
@@ -113,7 +168,9 @@ def _catalog_file() -> Path:
 
 def _sources_key() -> list:
     """What the catalog was made from: the scan caches and the channel list (restrictions)."""
-    key = [CATALOG_VERSION]
+    from . import subgenres
+
+    key = [CATALOG_VERSION, subgenres.VERSION, subgenres.overrides_stamp()]
     for name in ("library.json", "movies.json", "channels.json"):
         try:
             key.append((paths.data_dir() / name).stat().st_mtime)
@@ -123,7 +180,7 @@ def _sources_key() -> list:
 
 
 def _show_item(s, locks: dict) -> dict:
-    from . import artwork
+    from . import actors, artwork
 
     folder = Path(s.folder)
     xml = _read(folder / "tvshow.nfo")
@@ -137,6 +194,8 @@ def _show_item(s, locks: dict) -> dict:
         "id": "s:" + s.folder, "kind": "show", "folder": s.folder, "title": s.title,
         "year": _year(xml, folder.name), "genres": list(s.genres or []), "rating": s.rating or "",
         "plot": _tag(xml, "plot") or _tag(xml, "outline"), "studio": _tag(xml, "studio"),
+        "tags": _tags(xml), "country": _all(xml, "country")[:3],
+        "cast": actors.cast_from_nfo(xml, s.folder),
         "seasons": len(s.seasons), "episodes": s.episodes,
         "art": {k: art.get(k, "") for k in ("poster", "fanart", "logo", "landscape")},
         "added": _added(folder, *seasons), "lock": locks.get(_real(s.folder), []),
@@ -144,7 +203,7 @@ def _show_item(s, locks: dict) -> dict:
 
 
 def _movie_item(m, locks: dict) -> dict:
-    from . import artwork
+    from . import actors, artwork
     from .media_index import _movie_nfo
 
     video = Path(m.path)
@@ -155,6 +214,8 @@ def _movie_item(m, locks: dict) -> dict:
         "id": "m:" + m.path, "kind": "movie", "path": m.path, "title": m.title, "year": m.year,
         "genres": list(m.genres or []), "rating": m.rating or "", "runtime": m.runtime or 0,
         "plot": _tag(xml, "plot") or _tag(xml, "outline"), "tagline": _tag(xml, "tagline"),
+        "studio": _tag(xml, "studio"), "collection": _collection(xml), "tags": _tags(xml),
+        "country": _all(xml, "country")[:3], "cast": actors.cast_from_nfo(xml, str(video.parent)),
         "art": {k: art.get(k, "") for k in ("poster", "fanart", "logo", "landscape")},
         "added": _added(video), "lock": locks.get(_real(m.path), []),
     }
@@ -189,6 +250,7 @@ def catalog() -> dict:
         elif shows is None and movies is None:
             note = "Open setup and press Rescan in “Add shows” so On Demand can see the library."
         locks = _restricted_map()
+        on_channels = _channel_map()
         items: list[dict] = []
         t0 = time.monotonic()
         for s in shows or []:
@@ -201,6 +263,11 @@ def catalog() -> dict:
                 items.append(_movie_item(m, locks))
             except Exception as e:
                 _log.warning("on demand: skipped film %s: %s", m.path, e)
+        for it in items:
+            it["channels"] = on_channels.get(_real(it.get("folder") or it.get("path") or ""), [])
+        from . import subgenres
+
+        subgenres.apply(items)
         cat = {"items": items, "note": note}
         _log.info("on demand catalog: %d titles in %.1fs", len(items), time.monotonic() - t0)
         try:

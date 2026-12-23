@@ -362,7 +362,8 @@ def refresh() -> bool:
 
 def shared_settings() -> dict:
     """The head-end's settings that decide what the box shows."""
-    keys = ("guide_channel", "ondemand_channel", "music_channel", "book_channel", "restricted_pin", "relock_minutes")
+    keys = ("guide_channel", "ondemand_channel", "music_channel", "book_channel", "restricted_pin", "relock_minutes",
+            "ondemand_actor_fetch")
     out = {k: _info[k] for k in keys if k in _info}
     # On Demand and the live / news channels come with the head-end's schedule (owner, 21 Dec); a head-end
     # from before that doesn't send them, and the box keeps its own

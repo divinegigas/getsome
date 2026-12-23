@@ -107,6 +107,8 @@ DEFAULTS: dict[str, Any] = {
     "ondemand_preview_for": 15,
     "ondemand_music_volume": 14,
     "ondemand_preview_volume": 70,
+    # On Demand actor pages: show "Fetch from the internet" for actors with nothing local (it always asks first)
+    "ondemand_actor_fetch": True,
     # Music On Demand: what the visualizer is ("random" changes it now and then, or a key from
     # tv/visualizers.NAMES), how often "random" changes ("track" or "minute"), and the play options
     "music_visualizer": "random",

@@ -143,6 +143,7 @@ def _info() -> dict:
                         "free_to": c.free_to} for c in model.load() if c.restricted],
         "restricted_pin": str(s.get("restricted_pin") or "69"),
         "relock_minutes": int(s.get("relock_minutes", 120)),
+        "ondemand_actor_fetch": bool(s.get("ondemand_actor_fetch", True)),
         "roots": [paths.data_dir().as_posix()] + _allowed_roots(),
         # On Demand and the live / news channels belong to the schedule (owner, 21 Dec): boxes take them from
         # here (older boxes ignore these keys and keep their own settings)

@@ -1531,6 +1531,8 @@ class OnDemand:
             self._refresh_details()
         if self.mode == "actor" and self.actor:
             self._load_actor(self.actor["name"])
+        if self.mode == "info" and self.info:
+            self._cast_photos()
         if self.mode == "home":
             self._build_rows()
 
@@ -1541,7 +1543,27 @@ class OnDemand:
         if not self.bgm and not (self.p and self.p.get("mini")):
             self._bgm_start()
         self.info = {"item": item, "c": 0, "x": _Ease(), "back": back}
+        self._cast_photos()
         self.mode = "info"
+
+    def _cast_photos(self) -> None:
+        """The portrait for each person in the info page's cast row: their photo from the info files or a
+        .actors folder, else one an earlier lookup saved on this computer. Reads files only, never the
+        internet; done again when you come back from an actor's page, so a lookup made there shows at once."""
+        inf = self.info
+        if not inf:
+            return
+        photos = {}
+        for c in inf["item"].get("cast") or []:
+            photo = c.get("photo") or ""
+            if not photo:
+                try:
+                    photo = actorlib.cached_info(c["name"]).get("photo", "")
+                except Exception:
+                    photo = ""
+            photos[c["name"]] = photo
+        inf["photos"] = photos
+        self._dirty = True
 
     def _info_key(self, action: str) -> bool:
         inf = self.info
@@ -2505,7 +2527,8 @@ class OnDemand:
                 continue
             sel = i == inf["c"]
             r = QRectF(cx, cy + 22 * unit, cw, ch)
-            self._person(p, r, c["name"], c.get("photo") or "", unit, sel)
+            photo = (inf.get("photos") or {}).get(c["name"]) or c.get("photo") or ""
+            self._person(p, r, c["name"], photo, unit, sel)
             _txt(p, c["name"], int(23 * unit), r.left(), r.bottom() + 32 * unit,
                  QColor("#ffffff") if sel else QColor(225, 220, 255), max_w=cw + 20 * unit)
             if c.get("role"):

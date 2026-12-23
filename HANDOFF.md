@@ -722,7 +722,8 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
 
-## On Demand browsing: tabs, finer genres, cast and actor pages (23 Dec, owner's request; NOT yet tested by the owner)
+## On Demand browsing: tabs, finer genres, cast and actor pages (23 Dec, owner's request; released v2026.12.23, owner tested it the same day: genres, cast and lookup "so much better")
+**Fix (23 Dec, owner):** the info page's cast row showed a looked-up portrait only after opening the actor. `OnDemand._cast_photos()` now fills each person's picture from the info files / .actors folder, else the saved lookup (`actors.cached_info`, files only), when the page opens and again when you come BACK from an actor's page.
 Owner's asks: Movies and TV tabs each with their own rows and search; finer genres because Action and Adventure
 are too wide (hundreds of titles, mostly the same ones) while keeping the existing genre tags; an info panel with
 the top-billed cast; actor pages with photos and every other title that actor is in on the service; actor info

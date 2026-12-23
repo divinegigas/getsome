@@ -38,7 +38,8 @@ from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetricsF, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen
 from ..brand import QColor
 
-from .. import ondemand, paths
+from .. import actors as actorlib
+from .. import media_index, ondemand, paths, subgenres
 from .ads_paint import _ease, _fit, _wrap
 from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font, paint_lock
 
@@ -57,6 +58,8 @@ PREVIEW_S = 15.0            # ...and after this long the preview becomes the rea
 GROW_S = 0.6                # the preview growing to full screen
 BGM_LEVEL = 0.14            # browsing music, as a share of the TV volume
 PREVIEW_LEVEL = 0.7
+TABS = (("home", "HOME"), ("movie", "MOVIES"), ("show", "TV SHOWS"))
+SHORT_FILM_MIN = 100        # "Short films" row: films under this many minutes (owner's choice, 23 Dec)
 HERO_LEFT, HERO_H = 0.30, 0.60     # the backdrop area of the home screen (share of width / height)
 # Moving pictures (previews, the show in the corner) are given a 16:9 box, so they fill it without zooming
 # (cropping with panscan inside margins drew garbage with some GL drivers).
@@ -149,7 +152,13 @@ class Images:
     def _load(self, path: str, width: int) -> QImage | None:
         from .. import cablebox
 
-        src = cablebox.fetch(path) if cablebox.active() else path
+        if actorlib.is_web(path):            # pictures come from files only: a web address is never opened here
+            return None
+        own = paths.data_dir() / "ondemand_actors"
+        if path.startswith(own.as_posix() + "/") and os.path.isfile(path):
+            src = path                        # an actor photo this computer fetched (on the owner's OK)
+        else:
+            src = cablebox.fetch(path) if cablebox.active() else path
         if not src:
             return None
         st = os.stat(src)
@@ -281,7 +290,13 @@ class OnDemand:
         self.bgm = False                  # the quiet browsing music is playing
         self._pv_failed: set = set()
         self.search = {"q": "", "focus": "keys", "k": 0, "r": 0, "results": [], "y": _Ease()}
-        self._up_armed = 0.0                # first Up on the top row: a second one opens search
+        self.tab = 0                        # TABS: Home / Movies / TV shows
+        self.tab_focus = False              # Up from the top row: the tab bar has the cursor
+        self.grid: dict | None = None       # a shelf tile opened as a page of posters
+        self.info: dict | None = None       # a title's info page with its cast
+        self.actor: dict | None = None      # an actor's page
+        self.confirm: dict | None = None    # "Look this actor up on the internet?" (the only way online)
+        self.nav: list[dict] = []           # pages to go BACK to (actor pages, titles opened from them)
         self._art_pending = 0
         self._cat_at = 0.0
         self._last_paint = time.monotonic()
@@ -294,7 +309,7 @@ class OnDemand:
     @property
     def active(self) -> bool:
         """Browsing or playing: On Demand has the remote."""
-        return self.mode in ("home", "search", "details", "play")
+        return self.mode in ("home", "search", "details", "play", "grid", "info", "actor")
 
     @property
     def playing(self) -> bool:
@@ -349,54 +364,153 @@ class OnDemand:
         return sum(1 for i in self.items or [] if not self._visible(i))
 
     def _build_rows(self) -> None:
-        keep = {r["title"]: self.cols.get(r["title"], 0) for r in self.rows}
-        cur_title = self.rows[self.row]["title"] if self.rows and self.row < len(self.rows) else None
+        keep = {r["key"]: self.cols.get(r["key"], 0) for r in self.rows}
+        cur_key = self.rows[self.row]["key"] if self.rows and self.row < len(self.rows) else None
         self._locks_seen = frozenset(self.win._locked_numbers())
         items = [i for i in self.items or [] if self._visible(i)]
+        tab = TABS[self.tab][0]
+        rows = self._home_rows(items) if tab == "home" else self._kind_rows(items, tab)
+        if self._hidden_count():
+            rows.append({"title": "Restricted", "kind": "lock", "entries": [{"item": None, "lock": True}]})
+        for r in rows:
+            r["key"] = f"{tab}|{r['title']}"
+        self.rows = rows
+        for r in rows:
+            n = len(r["entries"])
+            self.cols[r["key"]] = min(keep.get(r["key"], 0), n - 1) if n else 0
+            self.col_x.setdefault(r["key"], _Ease(self.cols[r["key"]]))
+        keys = [r["key"] for r in rows]
+        old_row = self.row
+        self.row = keys.index(cur_key) if cur_key in keys else min(self.row, max(0, len(rows) - 1))
+        if self.row != old_row or cur_key not in keys:      # a row came or went above: no jump
+            self.row_y.v = self.row_y.target = self.row
+
+    def _continue_rows(self, items: list[dict], kind: str = "") -> list[dict]:
         by_id = {i["id"]: i for i in items}
         rows: list[dict] = []
-        cont = self.history.continue_list(by_id)
+        cont = [c for c in self.history.continue_list(by_id) if not kind or c["item"]["kind"] == kind]
         if cont:
             rows.append({"title": "Continue watching", "kind": "wide",
                          "entries": [{"item": c["item"], "path": c["path"], "label": c["label"],
                                       "fraction": c["fraction"], "resume": c["resume"], "cont": True}
                                      for c in cont[:20]]})
-        favs = [by_id[i] for i in ondemand.favourites() if i in by_id]
+        favs = [by_id[i] for i in ondemand.favourites() if i in by_id and (not kind or by_id[i]["kind"] == kind)]
         if favs:
             rows.append({"title": "Favourites", "kind": "poster", "entries": [{"item": i} for i in favs]})
-        recent = sorted((i for i in items if i.get("added")), key=lambda i: -i["added"])[:24]
+        recent = sorted((i for i in items if i.get("added") and (not kind or i["kind"] == kind)),
+                        key=lambda i: -i["added"])[:24]
         if recent:
             rows.append({"title": "Recently added", "kind": "poster", "entries": [{"item": i} for i in recent]})
-        shows = sorted((i for i in items if i["kind"] == "show"), key=lambda i: _sort_key(i["title"]))
-        movies = sorted((i for i in items if i["kind"] == "movie"), key=lambda i: _sort_key(i["title"]))
+        return rows
+
+    @staticmethod
+    def _posters(title: str, items) -> dict:
+        return {"title": title, "kind": "poster",
+                "entries": [{"item": i} for i in sorted(items, key=lambda i: _sort_key(i["title"]))]}
+
+    @staticmethod
+    def _shelf(title: str, groups: list[tuple[str, list[dict]]], by_year: bool = False) -> dict:
+        """A row of tiles that each open a page of posters (a film series, a decade, a studio...)."""
+        ents = []
+        for name, its in groups:
+            its = sorted(its, key=(lambda i: (i.get("year") or 9999, _sort_key(i["title"]))) if by_year
+                         else (lambda i: _sort_key(i["title"])))
+            ents.append({"item": None, "group": {"title": name, "items": its}})
+        return {"title": title, "kind": "poster", "entries": ents}
+
+    def _home_rows(self, items: list[dict]) -> list[dict]:
+        rows = self._continue_rows(items)
+        shows = [i for i in items if i["kind"] == "show"]
+        movies = [i for i in items if i["kind"] == "movie"]
         if shows:
-            rows.append({"title": "TV shows", "kind": "poster", "entries": [{"item": i} for i in shows]})
+            rows.append(self._posters("TV shows", shows))
         if movies:
-            rows.append({"title": "Movies", "kind": "poster", "entries": [{"item": i} for i in movies]})
+            rows.append(self._posters("Movies", movies))
         counts = collections.Counter(g for i in items for g in (i.get("genres") or [])[:3])
         for g, n in counts.most_common(14):
             if n < 4:
                 break
-            sel = sorted((i for i in items if g in (i.get("genres") or [])[:3]), key=lambda i: _sort_key(i["title"]))
-            rows.append({"title": g, "kind": "poster", "entries": [{"item": i} for i in sel]})
-        if self._hidden_count():
-            rows.append({"title": "Restricted", "kind": "lock", "entries": [{"item": None, "lock": True}]})
-        self.rows = rows
-        for r in rows:
-            n = len(r["entries"])
-            self.cols[r["title"]] = min(keep.get(r["title"], 0), n - 1) if n else 0
-            self.col_x.setdefault(r["title"], _Ease(self.cols[r["title"]]))
-        titles = [r["title"] for r in rows]
-        old_row = self.row
-        self.row = titles.index(cur_title) if cur_title in titles else min(self.row, max(0, len(rows) - 1))
-        if self.row != old_row or cur_title not in titles:      # a row came or went above: no jump
-            self.row_y.v = self.row_y.target = self.row
+            rows.append(self._posters(g, (i for i in items if g in (i.get("genres") or [])[:3])))
+        return rows
+
+    def _unwatched(self, it: dict) -> bool:
+        if it["kind"] == "movie":
+            f = self.history.files.get(it["path"]) or {}
+            return not f.get("done") and not f.get("pos")
+        return not self.history.items.get(it["id"])
+
+    def _kind_rows(self, items: list[dict], kind: str) -> list[dict]:
+        """The Movies or TV shows tab: what you're watching, then ever finer ways to browse."""
+        mine = [i for i in items if i["kind"] == kind]
+        rows = self._continue_rows(items, kind)
+        if not mine:
+            return rows
+        unw = [i for i in mine if self._unwatched(i)]
+        if unw and len(unw) < len(mine):
+            rows.append({"title": "Unwatched", "kind": "poster",
+                         "entries": [{"item": i} for i in sorted(unw, key=lambda i: -(i.get("added") or 0))]})
+        if kind == "movie":
+            sets = collections.defaultdict(list)
+            for i in mine:
+                if i.get("collection"):
+                    sets[i["collection"]].append(i)
+            groups = sorted(((k, v) for k, v in sets.items() if len(v) >= 2), key=lambda kv: _sort_key(kv[0]))
+            if groups:
+                rows.append(self._shelf("Collections", groups, by_year=True))
+        counts = collections.Counter(g for i in mine for g in i.get("genres") or [])
+        for g, n in counts.most_common(8):
+            if n < 4:
+                break
+            rows.append(self._posters(g, (i for i in mine if g in (i.get("genres") or []))))
+        sub = subgenres.counts(mine)
+        big = [n for n, c in sorted(sub.items(), key=lambda kv: (-kv[1], kv[0])) if c >= subgenres.MIN_ROW][:16]
+        for name in big:
+            rows.append(self._posters(name, (i for i in mine if name in (i.get("subgenres") or []))))
+        shelf = sorted(n for n, c in sub.items() if c >= subgenres.MIN_SHELF)
+        if shelf:
+            rows.append(self._shelf("More genres", [(n, [i for i in mine if n in (i.get("subgenres") or [])])
+                                                    for n in shelf]))
+        if kind == "movie":
+            short = [i for i in mine if 0 < (i.get("runtime") or 0) < SHORT_FILM_MIN]
+            if len(short) >= 3:
+                rows.append(self._posters(f"Short films · under {SHORT_FILM_MIN} min", short))
+        tiers = {i["id"]: media_index.rating_tier(i.get("rating") or "") for i in mine}
+        fam = [i for i in mine if tiers[i["id"]] in ("family", "pg")]
+        grown = [i for i in mine if tiers[i["id"]] == "mature"]
+        if len(fam) >= 3:
+            rows.append(self._posters("Family", fam))
+        if len(grown) >= 3:
+            rows.append(self._posters("Grown-up", grown))
+        dec = collections.defaultdict(list)
+        for i in mine:
+            if i.get("year"):
+                dec[f"{i['year'] // 10 * 10}s"].append(i)
+        groups = sorted(((k, v) for k, v in dec.items() if len(v) >= 3), key=lambda kv: kv[0], reverse=True)
+        if groups:
+            rows.append(self._shelf("Decades", groups, by_year=True))
+        st = collections.defaultdict(list)
+        for i in mine:
+            if i.get("studio"):
+                st[i["studio"]].append(i)
+        groups = sorted(((k, v) for k, v in st.items() if len(v) >= 3), key=lambda kv: (-len(kv[1]), _sort_key(kv[0])))
+        if groups:
+            rows.append(self._shelf("Studios" if kind == "movie" else "Networks", groups[:40]))
+        ch = collections.defaultdict(list)
+        names = {}
+        for i in mine:
+            for num, name in i.get("channels") or []:
+                ch[num].append(i)
+                names[num] = name
+        groups = [(f"{n}  {names[n]}", ch[n]) for n in sorted(ch) if len(ch[n]) >= 2]
+        if groups:
+            rows.append(self._shelf("Your channels", groups))
+        return rows
 
     def _entry(self) -> dict | None:
         if not self.rows:
             return None
         r = self.rows[self.row]
-        return r["entries"][self.cols.get(r["title"], 0)] if r["entries"] else None
+        return r["entries"][self.cols.get(r["key"], 0)] if r["entries"] else None
 
     # -------------------------------------------------------------- entering and leaving
     def _quiet_channel(self) -> None:
@@ -566,6 +680,7 @@ class OnDemand:
         self.p = None
         self.pv = None
         self.mode = "home"
+        self.tab_focus, self.grid, self.info, self.actor, self.confirm, self.nav = False, None, None, None, None, []
         self._bgm_start()
         self._flash()
         self.tick_timer.start()
@@ -577,9 +692,9 @@ class OnDemand:
             for ri, r in enumerate(self.rows):
                 for ci, e in enumerate(r["entries"]):
                     if e.get("item") and e["item"]["id"] == select["id"] and e.get("cont") == select.get("cont"):
-                        self.row, self.cols[r["title"]] = ri, ci
+                        self.row, self.cols[r["key"]] = ri, ci
                         self.row_y.v = self.row_y.target = ri
-                        self.col_x[r["title"]].v = self.col_x[r["title"]].target = max(0, ci - 2)
+                        self.col_x[r["key"]].v = self.col_x[r["key"]].target = max(0, ci - 2)
                         return
         if self.items is None:
             self.load_catalog(then=lambda: (pick(), then and then()))
@@ -613,8 +728,11 @@ class OnDemand:
         self.pv = None
         self.bgm = False
         self.det = None
+        self.grid = self.info = self.actor = self.confirm = None
+        self.nav = []
+        self.tab_focus = False
         self._margins()
-        if was in ("play", "home", "details"):
+        if was in ("play", "home", "details", "grid", "info", "actor"):
             try:
                 self.win.video.stop()
             except Exception:
@@ -959,7 +1077,7 @@ class OnDemand:
             self._play_tick()
             if self.p and self.p.get("mini"):
                 self._margins(*self._mini_margins())     # follows the page (search puts it lower left)
-        if self.mode in ("home", "search", "details"):
+        if self.mode in ("home", "search", "details", "grid", "info", "actor"):
             now = time.monotonic()
             run = self._pref("preview_for", PREVIEW_S)
             if self.pv and self.pv["t_loaded"] and run > 0 and now - self.pv["t_loaded"] >= run:
@@ -986,6 +1104,8 @@ class OnDemand:
                 self._build_rows()            # PIN entered, or restricted titles locked again
                 if self.mode == "details" and self.det and not self._visible(self.det["item"]):
                     self.mode = "home"
+                if self.mode in ("info", "actor", "grid"):     # locked again: those pages may show hidden titles
+                    self.mode, self.info, self.actor, self.grid, self.nav, self.confirm = "home", None, None, None, [], None
                 self._dirty = True
 
     def _finished(self) -> None:
@@ -1096,6 +1216,7 @@ class OnDemand:
             else:
                 btns.append(("wait", "No episodes found"))
         btns.append(("fav", "♥  In favourites" if ondemand.is_favourite(it["id"]) else "♡  Add to favourites"))
+        btns.append(("info", "ⓘ  Cast & info"))
         d["buttons"] = btns
         d["btn"] = min(d["btn"], len(btns) - 1)
 
@@ -1109,7 +1230,9 @@ class OnDemand:
         it = d["item"]
         if d["focus"] == "buttons":
             key = d["buttons"][d["btn"]][0]
-            if key == "fav":
+            if key == "info":
+                self.open_info(it)
+            elif key == "fav":
                 ondemand.set_favourite(it["id"], not ondemand.is_favourite(it["id"]))
                 self._refresh_details()
             elif it["kind"] == "movie":
@@ -1160,6 +1283,23 @@ class OnDemand:
     def back(self) -> bool:
         """BACK. False = we're at the top (the window opens its BACK menu)."""
         self._last_input = time.monotonic()
+        if self.confirm is not None:
+            self.confirm = None                    # BACK = no
+            return True
+        if self.mode == "info":
+            self._back_from_info()
+            return True
+        if self.mode == "actor":
+            self._restore()
+            return True
+        if self.mode == "grid":
+            self.grid = None
+            self.mode = "home"
+            self._build_rows()
+            return True
+        if self.mode == "home" and self.tab_focus:
+            self.tab_focus = False
+            return True
         if self.mode == "play":
             p = self.p
             dur, pos = p.get("dur") or 0, p.get("pos") or 0
@@ -1185,7 +1325,13 @@ class OnDemand:
             if self.det and self.det["focus"] == "seasons":
                 self.det["focus"] = "buttons"
                 return True
-            self.mode = (self.det or {}).get("back", "home")
+            back = (self.det or {}).get("back", "home")
+            if back == "nav":
+                self._restore()
+                return True
+            if back == "grid" and not self.grid:
+                back = "home"
+            self.mode = back
             self.det = None
             self._build_rows()
             if self.mode == "search":
@@ -1211,6 +1357,10 @@ class OnDemand:
             return False                     # typing a channel number goes back to cable
         if self.win.state.pin_entry is not None:
             return False
+        if self.confirm is not None:
+            if action in ("volume_up", "volume_down", "mute", "fullscreen"):
+                return False
+            return self._confirm_key(action)
         if self.mode == "play":
             return self._play_key(action)
         if self.p and self.p.get("mini") and action == "menu":
@@ -1220,6 +1370,12 @@ class OnDemand:
             return self._details_key(action)
         if action in ("volume_up", "volume_down", "mute", "fullscreen"):
             return False
+        if self.mode == "grid" and self.grid:
+            return self._grid_key(action)
+        if self.mode == "info" and self.info:
+            return self._info_key(action)
+        if self.mode == "actor" and self.actor:
+            return self._actor_key(action)
         if self.mode == "search":
             return self._search_key(action)
         if self.pv:
@@ -1259,21 +1415,40 @@ class OnDemand:
             return True
         return False
 
+    def _set_tab(self, i: int) -> None:
+        i = max(0, min(len(TABS) - 1, i))
+        if i == self.tab:
+            return
+        self.tab = i
+        self.row = 0
+        self.row_y.v = self.row_y.target = 0
+        self._build_rows()
+        self.row = 0
+        self.row_y.v = self.row_y.target = 0
+
     def _home_key(self, action: str) -> bool:
+        if self.tab_focus:                     # the tab bar: ◀▶ pick a tab, ▲ search, ▼ back to the rows
+            if action in ("left", "right"):
+                self._set_tab(self.tab + (1 if action == "right" else -1))
+            elif action == "channel_up":
+                self.tab_focus = False
+                self.open_search()
+            elif action in ("channel_down", "enter"):
+                self.tab_focus = False
+            elif action in ("menu", "info"):
+                pass
+            else:
+                return False
+            return True
         if not self.rows:
+            if action == "channel_up":
+                self.tab_focus = True
             return action in ("channel_up", "channel_down", "left", "right", "enter", "menu", "info")
         r = self.rows[self.row]
-        t = r["title"]
+        t = r["key"]
         if action == "channel_up" and self.row == 0:
-            now = time.monotonic()
-            if now - self._up_armed < 4.0:
-                self._up_armed = 0.0
-                self.open_search()
-            else:
-                self._up_armed = now           # "▲ again to search"
+            self.tab_focus = True              # a second ▲ opens search
             return True
-        if action != "channel_up":
-            self._up_armed = 0.0
         if action == "channel_up":
             self.row = max(0, self.row - 1)
         elif action == "channel_down":
@@ -1287,6 +1462,8 @@ class OnDemand:
                 return True
             if e.get("lock"):
                 self.win._open_pin()
+            elif e.get("group"):
+                self.open_grid(e["group"]["title"], e["group"]["items"])
             elif e.get("cont"):
                 it = e["item"]
                 ep = None
@@ -1296,7 +1473,7 @@ class OnDemand:
         elif action == "info":
             e = self._entry()
             if e and e.get("item"):
-                self.open_details(e["item"])
+                self.open_info(e["item"], back="home")
         elif action == "menu":
             e = self._entry()
             if e and e.get("cont"):          # MENU on "Continue watching": take it off the row
@@ -1306,6 +1483,176 @@ class OnDemand:
             return False
         self.row_y.target = self.row
         return True
+
+    # -------------------------------------------------------------- a shelf opened as a page of posters
+    def open_grid(self, title: str, items: list[dict], back: str = "home") -> None:
+        self._pv_stop()
+        self.grid = {"title": title, "items": items, "r": 0, "y": _Ease(), "cols": 6, "back": back}
+        self.mode = "grid"
+
+    def _grid_key(self, action: str) -> bool:
+        g = self.grid
+        n, rc = len(g["items"]), g.get("cols", 6)
+        if action == "left":
+            g["r"] = max(0, g["r"] - 1)
+        elif action == "right":
+            g["r"] = min(n - 1, g["r"] + 1)
+        elif action == "channel_down":
+            if g["r"] + rc < n:
+                g["r"] += rc
+            elif g["r"] // rc < (n - 1) // rc:
+                g["r"] = n - 1
+        elif action == "channel_up":
+            if g["r"] >= rc:
+                g["r"] -= rc
+        elif action == "enter" and n:
+            self.open_details(g["items"][g["r"]], back="grid")
+        elif action == "info" and n:
+            self.open_info(g["items"][g["r"]], back="grid")
+        elif action == "menu":
+            pass
+        else:
+            return False
+        return True
+
+    # -------------------------------------------------------------- info page, cast, actor pages
+    def _snapshot(self) -> dict:
+        return {"mode": self.mode, "det": self.det, "info": self.info, "actor": self.actor, "grid": self.grid}
+
+    def _restore(self) -> None:
+        if not self.nav:
+            self.mode, self.det, self.info, self.actor = "home", None, None, None
+            self._build_rows()
+            return
+        snap = self.nav.pop()
+        self.det, self.info, self.actor, self.grid = snap["det"], snap["info"], snap["actor"], snap["grid"]
+        self.mode = snap["mode"]
+        if self.mode == "details" and self.det:
+            self._refresh_details()
+        if self.mode == "actor" and self.actor:
+            self._load_actor(self.actor["name"])
+        if self.mode == "home":
+            self._build_rows()
+
+    def open_info(self, item: dict, back: str = "details") -> None:
+        """A title's info page: plot, year, rating, every genre and sub-genre, studio, series, and the
+        top-billed cast (OK on someone opens their page)."""
+        self._pv_stop(music=False)
+        if not self.bgm and not (self.p and self.p.get("mini")):
+            self._bgm_start()
+        self.info = {"item": item, "c": 0, "x": _Ease(), "back": back}
+        self.mode = "info"
+
+    def _info_key(self, action: str) -> bool:
+        inf = self.info
+        cast = inf["item"].get("cast") or []
+        if action in ("left", "right"):
+            inf["c"] = max(0, min(len(cast) - 1, inf["c"] + (1 if action == "right" else -1)))
+        elif action == "enter" and cast:
+            self.open_actor(cast[inf["c"]]["name"])
+        elif action in ("channel_up", "channel_down", "menu", "info"):
+            pass
+        else:
+            return False
+        return True
+
+    def _back_from_info(self) -> None:
+        inf, self.info = self.info, None
+        back = (inf or {}).get("back", "details")
+        if back == "details" and self.det:
+            self.mode = "details"
+            self._refresh_details()
+        elif back == "grid" and self.grid:
+            self.mode = "grid"
+        elif back == "nav":
+            self._restore()
+        else:
+            self.mode = "home"
+            self._build_rows()
+
+    def open_actor(self, name: str) -> None:
+        self.nav.append(self._snapshot())
+        self.actor = {"name": name, "page": None, "focus": "titles", "t": 0, "x": _Ease(), "busy": False,
+                      "msg": ""}
+        self.mode = "actor"
+        self._load_actor(name)
+
+    def _load_actor(self, name: str) -> None:
+        """Everything here is read from the catalog and this computer's saved fetches: no network."""
+        a = self.actor
+        if not a:
+            return
+        items = [i for i in self.items or [] if self._visible(i)]
+        try:
+            pg = actorlib.page(name, items)
+        except Exception as e:
+            _log.warning("actor page %s: %s", name, e)
+            pg = {"name": name, "titles": [], "photo": "", "bio": "", "sites": [], "can_fetch": False}
+        by_id = {i["id"]: i for i in items}
+        pg["items"] = [(by_id[t["id"]], t.get("role", "")) for t in pg["titles"] if t["id"] in by_id]
+        a["page"] = pg
+        if not pg["can_fetch"] and a["focus"] == "fetch":
+            a["focus"] = "titles"
+        if not pg["items"] and pg["can_fetch"]:
+            a["focus"] = "fetch"
+        a["t"] = min(a["t"], max(0, len(pg["items"]) - 1))
+        self._dirty = True
+
+    def _actor_key(self, action: str) -> bool:
+        a = self.actor
+        pg = a.get("page") or {}
+        rows = (["fetch"] if pg.get("can_fetch") else []) + (["titles"] if pg.get("items") else [])
+        if action in ("channel_up", "channel_down") and rows:
+            i = rows.index(a["focus"]) if a["focus"] in rows else 0
+            a["focus"] = rows[max(0, min(len(rows) - 1, i + (1 if action == "channel_down" else -1)))]
+        elif action in ("left", "right") and a["focus"] == "titles":
+            a["t"] = max(0, min(len(pg.get("items") or []) - 1, a["t"] + (1 if action == "right" else -1)))
+        elif action == "enter":
+            if a["focus"] == "fetch" and pg.get("can_fetch") and not a["busy"]:
+                self.confirm = {"name": pg["name"], "sites": list(pg["sites"]), "photo_url": pg.get("photo_url", ""),
+                                "btn": 1}
+            elif a["focus"] == "titles" and pg.get("items"):
+                it = pg["items"][a["t"]][0]
+                self.nav.append(self._snapshot())
+                self.open_details(it, back="nav")
+        elif action in ("menu", "info", "left", "right", "channel_up", "channel_down"):
+            pass
+        else:
+            return False
+        return True
+
+    def _confirm_key(self, action: str) -> bool:
+        c = self.confirm
+        if action in ("left", "right"):
+            c["btn"] = 0 if action == "left" else 1
+        elif action == "enter":
+            self.confirm = None
+            if c["btn"] == 0:
+                self._fetch_actor(c)
+        return True
+
+    def _fetch_actor(self, c: dict) -> None:
+        """The owner said yes on the confirm box: the one place a permission is handed out."""
+        a = self.actor
+        if not a or a["busy"]:
+            return
+        token = actorlib.grant(c["name"], c["sites"])
+        a["busy"], a["msg"] = True, "Looking it up…"
+
+        def work():
+            return actorlib.fetch(c["name"], token, photo_url=c.get("photo_url", ""))
+
+        def done(info, a=a):
+            a["busy"] = False
+            if info is None:
+                a["msg"] = "Couldn't reach the site. Nothing was saved."
+            elif not info.get("bio") and not info.get("photo"):
+                a["msg"] = "Nothing found for this name. It won't ask again."
+            else:
+                a["msg"] = "Saved on this computer."
+            if self.actor is a:
+                self._load_actor(a["name"])
+        self._run_bg(work, done)
 
     def _details_key(self, action: str) -> bool:
         d = self.det
@@ -1334,7 +1681,7 @@ class OnDemand:
         elif action == "menu":
             self._details_menu()
         elif action == "info":
-            pass
+            self.open_info(d["item"])
         else:
             return False
         return True
@@ -1364,12 +1711,15 @@ class OnDemand:
         q = self._norm(sr["q"])
         words = q.split()
         out = []
+        kind = TABS[self.tab][0]
         if words:
             for it in self.items or []:
-                if not self._visible(it):
+                if not self._visible(it) or (kind != "home" and it["kind"] != kind):
                     continue
                 t = self._norm(it["title"])
-                extra = self._norm(" ".join(it.get("genres") or []) + " " + str(it.get("year") or ""))
+                extra = self._norm(" ".join((it.get("genres") or []) + (it.get("subgenres") or [])
+                                            + [c["name"] for c in it.get("cast") or []])
+                                   + " " + str(it.get("year") or "") + " " + (it.get("collection") or ""))
                 if not all(wd in t or wd in extra for wd in words):
                     continue
                 tw = t.split()
@@ -1511,7 +1861,8 @@ class OnDemand:
                       max_w=field.width() - 300 * unit)
         else:
             tw = 0
-            _txt(p, "Search titles, genres or years", px, field.left() + 86 * unit, cy + px * 0.36, DIM)
+            _txt(p, {"movie": "Search films, genres, actors or years", "show": "Search shows, genres, actors or years"}
+                 .get(TABS[self.tab][0], "Search titles, genres, actors or years"), px, field.left() + 86 * unit, cy + px * 0.36, DIM)
         if int(time.monotonic() * 2) % 2 == 0:       # cursor
             p.fillRect(QRectF(field.left() + 92 * unit + tw, cy - 22 * unit, 4 * unit, 44 * unit), QColor(PINK))
         count = f"{len(sr['results'])} found" if q else ""
@@ -1601,6 +1952,14 @@ class OnDemand:
             self._paint_details(p, w, h, dt)
         elif self.mode == "play":
             self._paint_play(p, w, h)
+        elif self.mode == "grid" and self.grid:
+            self._paint_grid(p, w, h, dt)
+        elif self.mode == "info" and self.info:
+            self._paint_info(p, w, h, dt)
+        elif self.mode == "actor" and self.actor:
+            self._paint_actor(p, w, h, dt)
+        if self.confirm is not None and self.active:
+            self._paint_confirm(p, w, h)
         if self.active and self.win.state.pin_entry is not None:
             p.fillRect(QRectF(0, 0, w, h), QColor(6, 0, 20, 215))
             paint_lock(p, w, h, self.win.state)
@@ -1758,7 +2117,9 @@ class OnDemand:
             r = QRectF(r.center().x() - r.width() * 0.54, r.center().y() - r.height() * 0.54,
                        r.width() * 1.08, r.height() * 1.08)
         p.fillRect(r.adjusted(6 * unit, 8 * unit, 6 * unit, 8 * unit), QColor(0, 0, 0, 120))
-        if e.get("lock"):
+        if e.get("group"):
+            self._group_tile(p, r, e["group"], unit)
+        elif e.get("lock"):
             p.fillRect(r, PANEL)
             p.setPen(QPen(PINK, 5 * unit))
             p.setBrush(Qt.NoBrush)
@@ -1822,8 +2183,12 @@ class OnDemand:
         e = self._entry()
         item = e.get("item") if e else None
         top_h = h * 0.60
-        self._backdrop(p, w, h, item, top_h, unit)
+        back_item = item
+        if back_item is None and e and e.get("group") and e["group"]["items"]:
+            back_item = e["group"]["items"][0]          # a shelf tile: its first title's backdrop
+        self._backdrop(p, w, h, back_item, top_h, unit)
         self._header(p, w, h, unit)
+        self._tabs(p, w, h, unit)
         if self.items is None:
             draw_neon(p, "Loading the library…", "text", int(52 * unit), CYAN, w / 2, h * 0.5, "cm")
             self._dirty = True
@@ -1848,6 +2213,21 @@ class OnDemand:
                 dur = (self.history.files.get(e["path"]) or {}).get("dur") or 0
                 extra += _left(dur - e["resume"]) if e["resume"] and dur else "Up next"
             self._hero_text(p, item, 80 * unit, 170 * unit, w * 0.42, unit, extra=extra)
+        elif e and e.get("group"):
+            g = e["group"]
+            px = _fit(g["title"], "text", int(84 * unit), w * 0.42)
+            _chrome_text(p, g["title"], px, 80 * unit, 170 * unit + px * 0.95)
+            n = len(g["items"])
+            _txt(p, f"{n} title{'s' if n != 1 else ''}   ·   OK to see them all", int(32 * unit), 80 * unit,
+                 170 * unit + px * 1.25 + 26 * unit, CYAN, max_w=w * 0.42)
+            names = ", ".join(i["title"] for i in g["items"][:6]) + ("…" if n > 6 else "")
+            px2 = int(30 * unit)
+            p.setFont(font("text", px2))
+            yy = 170 * unit + px * 1.25 + 80 * unit
+            for line in _wrap(names, px2, w * 0.42, 3):
+                p.setPen(QColor(235, 230, 255))
+                p.drawText(QPointF(80 * unit, yy), line)
+                yy += px2 * 1.35
         elif e and e.get("lock"):
             _chrome_text(p, "Restricted titles", int(72 * unit), 80 * unit, 260 * unit)
             _txt(p, "Some titles are on restricted channels. Press OK and enter the PIN to show them.",
@@ -1873,9 +2253,9 @@ class OnDemand:
             if y + rh < y0 - 20 * unit:
                 y += rh
                 continue
-            t = r["title"]
-            sel_row = ri == self.row
-            _txt(p, t.upper() if sel_row else t, int((32 if sel_row else 28) * unit), 80 * unit, y + 30 * unit,
+            t = r["key"]
+            sel_row = ri == self.row and not self.tab_focus
+            _txt(p, r["title"].upper() if sel_row else r["title"], int((32 if sel_row else 28) * unit), 80 * unit, y + 30 * unit,
                  QColor("#ffffff") if sel_row else DIM)
             tw, th = tile[r["kind"]]
             pitch = tw + gap
@@ -1904,33 +2284,337 @@ class OnDemand:
         p.restore()
         if moving:
             self._dirty = True
-        if self.row == 0 or time.monotonic() - self._up_armed < 4.0:
-            armed = time.monotonic() - self._up_armed < 4.0
-            label = "▲ AGAIN TO SEARCH" if armed else "▲▲  SEARCH"
-            p.setFont(font("text", int(26 * unit)))
-            lw = QFontMetricsF(p.font()).horizontalAdvance(label) + 40 * unit
-            box = QRectF(w - lw - 220 * unit, 40 * unit, lw, 46 * unit)
-            path = QPainterPath()
-            path.addRoundedRect(box, 23 * unit, 23 * unit)
-            p.fillPath(path, QColor(PINK) if armed else QColor(20, 4, 46, 200))
-            p.setPen(QPen(QColor(0, 240, 255, 160), 1.5 * unit))
-            p.drawPath(path)
-            p.setPen(QColor("#ffffff"))
-            p.drawText(box, Qt.AlignCenter, label)
-            if armed:
-                self._dirty = True
         hint = "▲▼◀▶ browse    OK "
-        if e and e.get("cont"):
+        if self.tab_focus:
+            hint = "◀▶ Home / Movies / TV shows    ▲ search    ▼ back to the rows"
+        elif e and e.get("group"):
+            hint += "see them all"
+        elif e and e.get("cont"):
             hint += "resume    INFO details    MENU remove from row"
         elif e and e.get("lock"):
             hint += "enter PIN"
         else:
-            hint += "details"
+            hint += "details    INFO cast & info"
         if self.p and self.p.get("mini"):
             hint = hint.replace("MENU remove from row", "").rstrip() + "    MENU back to the show    BACK stop the show"
         else:
             hint += "    BACK menu (switch to cable)"
         self._hints(p, w, h, unit, hint)
+
+    def _tabs(self, p: QPainter, w: int, h: int, unit: float) -> None:
+        """HOME · MOVIES · TV SHOWS next to the logo, and the search pill when the tab bar has the cursor."""
+        x = 560 * unit
+        y = 36 * unit
+        p.setFont(font("text", int(26 * unit)))
+        fm = QFontMetricsF(p.font())
+        for i, (_k, label) in enumerate(TABS):
+            bw = fm.horizontalAdvance(label) + 44 * unit
+            r = QRectF(x, y, bw, 48 * unit)
+            cur = i == self.tab
+            path = QPainterPath()
+            path.addRoundedRect(r, 24 * unit, 24 * unit)
+            if cur and self.tab_focus:
+                p.fillPath(path, QColor(PINK))
+            elif cur:
+                p.fillPath(path, QColor(40, 10, 84, 230))
+            else:
+                p.fillPath(path, QColor(16, 3, 38, 170))
+            p.setPen(QPen(QColor(0, 240, 255, 200) if cur else QColor(0, 240, 255, 70), (2 if cur else 1.2) * unit))
+            p.drawPath(path)
+            p.setPen(QColor("#ffffff") if cur else DIM)
+            p.drawText(r, Qt.AlignCenter, label)
+            x += bw + 14 * unit
+        label = "▲  SEARCH" if self.tab_focus else "▲▲  SEARCH"
+        lw = fm.horizontalAdvance(label) + 40 * unit
+        box = QRectF(x + 26 * unit, y, lw, 48 * unit)
+        if box.right() < w - 230 * unit:
+            path = QPainterPath()
+            path.addRoundedRect(box, 24 * unit, 24 * unit)
+            p.fillPath(path, QColor(20, 4, 46, 200))
+            p.setPen(QPen(QColor(YELLOW) if self.tab_focus else QColor(0, 240, 255, 90), 1.5 * unit))
+            p.drawPath(path)
+            p.setPen(QColor(YELLOW) if self.tab_focus else DIM)
+            p.drawText(box, Qt.AlignCenter, label)
+
+    def _group_tile(self, p: QPainter, r: QRectF, g: dict, unit: float) -> None:
+        """A shelf tile: up to three posters fanned behind the name and how many titles it holds."""
+        p.fillRect(r, PANEL)
+        its = [i for i in g["items"] if (i.get("art") or {}).get("poster")][:3]
+        for k, it in enumerate(reversed(its)):
+            img = self._img(it["art"]["poster"], 300 if unit <= 1.2 else 512)
+            if img is None:
+                continue
+            j = len(its) - 1 - k
+            inset = (2 - j) * 9 * unit if len(its) > 1 else 0
+            rr = r.adjusted(inset + j * 0, inset, -inset, -inset * 2)
+            p.setOpacity(0.55 if j else 0.9)
+            _cover(p, img, rr)
+            p.setOpacity(1)
+        _gradient(p, QRectF(r.left(), r.top() + r.height() * 0.35, r.width(), r.height() * 0.65), False,
+                  ((0, QColor(7, 0, 22, 0)), (0.5, QColor(7, 0, 22, 215)), (1, QColor(7, 0, 22, 245))))
+        p.fillRect(QRectF(r.left(), r.top(), r.width(), 6 * unit), QColor(CYAN))
+        px = int(25 * unit)
+        p.setFont(font("text", px))
+        lines = _wrap(g["title"], px, r.width() - 20 * unit, 3)
+        yy = r.bottom() - 46 * unit - (len(lines) - 1) * px * 1.15
+        for line in lines:
+            p.setPen(QColor("#ffffff"))
+            tw = QFontMetricsF(p.font()).horizontalAdvance(line)
+            p.drawText(QPointF(r.center().x() - tw / 2, yy), line)
+            yy += px * 1.15
+        n = len(g["items"])
+        label = f"{n} title{'s' if n != 1 else ''}"
+        p.setFont(font("text", int(20 * unit)))
+        tw = QFontMetricsF(p.font()).horizontalAdvance(label)
+        p.setPen(QColor(YELLOW))
+        p.drawText(QPointF(r.center().x() - tw / 2, r.bottom() - 14 * unit), label)
+
+    def _paint_grid(self, p: QPainter, w: int, h: int, dt: float) -> None:
+        unit = h / 1080
+        g = self.grid
+        p.fillRect(QRectF(0, 0, w, h), BG)
+        items = g["items"]
+        cur = items[g["r"]] if items else None
+        img = self._img(((cur or {}).get("art") or {}).get("fanart") or "", 1280)
+        if img is not None:
+            p.setOpacity(0.28)
+            _cover(p, img, QRectF(0, 0, w, h))
+            p.setOpacity(1)
+            p.fillRect(QRectF(0, 0, w, h), QColor(7, 0, 22, 120))
+        self._header(p, w, h, unit)
+        px = _fit(g["title"], "text", int(60 * unit), w * 0.6)
+        _chrome_text(p, g["title"], px, 80 * unit, 190 * unit)
+        _txt(p, f"{len(items)} title{'s' if len(items) != 1 else ''}", int(28 * unit), 80 * unit, 238 * unit, CYAN)
+        tw_, th_ = 170 * unit, 255 * unit
+        pitch_x, pitch_y = tw_ + 28 * unit, th_ + 70 * unit
+        rc = max(1, int((w - 160 * unit + 28 * unit) / pitch_x))
+        g["cols"] = rc
+        top_y = 280 * unit
+        sel_row = g["r"] // rc if items else 0
+        visible_rows = max(1, int((h - top_y - 110 * unit) / pitch_y))
+        g["y"].target = max(0, sel_row - visible_rows + 1)
+        if g["y"].step(dt):
+            self._dirty = True
+        p.save()
+        p.setClipRect(QRectF(0, top_y - 24 * unit, w, h - top_y - 70 * unit))
+        for i, it in enumerate(items):
+            row, col = divmod(i, rc)
+            y = top_y + (row - g["y"].v) * pitch_y
+            if y > h or y + pitch_y < top_y - 40 * unit:
+                continue
+            r = QRectF(80 * unit + col * pitch_x, y, tw_, th_)
+            sel = i == g["r"]
+            self._tile(p, r, {"item": it}, "poster", sel, unit)
+            _txt(p, it["title"], int(22 * unit), r.left(), r.bottom() + (34 if sel else 26) * unit,
+                 QColor("#ffffff") if sel else DIM, max_w=tw_ + 10 * unit)
+        p.restore()
+        if cur:
+            _txt(p, f"{cur['title']}   ·   {ondemand.meta_line(cur)}", int(28 * unit), 80 * unit, h - 74 * unit,
+                 CYAN, max_w=w - 160 * unit)
+        self._hints(p, w, h, unit, "▲▼◀▶ choose    OK details    INFO cast & info    BACK back")
+
+    def _person(self, p: QPainter, r: QRectF, name: str, photo: str, unit: float, sel: bool = False) -> None:
+        """An actor's picture in a rounded box, or their initials when there's no picture."""
+        path = QPainterPath()
+        path.addRoundedRect(r, 14 * unit, 14 * unit)
+        img = self._img(photo, 400) if photo else None
+        p.save()
+        p.setClipPath(path)
+        if img is not None:
+            _cover(p, img, r, align_top=True)
+        else:
+            _gradient(p, r, False, ((0, QColor(70, 16, 120)), (1, QColor(20, 4, 46))))
+            initials = "".join(x[0] for x in name.split()[:2]).upper() or "?"
+            p.setFont(font("text", int(r.height() * 0.32)))
+            p.setPen(QColor(255, 255, 255, 210))
+            p.drawText(r, Qt.AlignCenter, initials)
+        p.restore()
+        p.setPen(QPen(QColor(PINK) if sel else QColor(0, 240, 255, 90), (4 if sel else 1.5) * unit))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+
+    def _paint_info(self, p: QPainter, w: int, h: int, dt: float) -> None:
+        unit = h / 1080
+        inf = self.info
+        it = inf["item"]
+        art = it.get("art") or {}
+        p.fillRect(QRectF(0, 0, w, h), BG)
+        img = self._img(art.get("fanart") or art.get("landscape") or "", 1920 if h > 1080 else 1280)
+        if img is not None:
+            p.setOpacity(0.35)
+            _cover(p, img, QRectF(0, 0, w, h))
+            p.setOpacity(1)
+        _gradient(p, QRectF(0, 0, w, h), True, ((0, QColor(7, 0, 22, 250)), (0.7, QColor(7, 0, 22, 190)),
+                                               (1, QColor(7, 0, 22, 120))))
+        self._header(p, w, h, unit)
+        pr = QRectF(80 * unit, 140 * unit, 260 * unit, 390 * unit)
+        pimg = self._img(art.get("poster") or "", 512 if unit > 1.2 else 300)
+        if pimg is not None:
+            _cover(p, pimg, pr)
+        else:
+            p.fillRect(pr, PANEL)
+        x = pr.right() + 50 * unit
+        max_w = w - x - 80 * unit
+        px = _fit(it["title"], "text", int(64 * unit), max_w)
+        _chrome_text(p, it["title"], px, x, 140 * unit + px * 0.95)
+        y = 140 * unit + px * 1.25
+        _txt(p, ondemand.meta_line(it), int(30 * unit), x, y + 26 * unit, CYAN, max_w=max_w)
+        y += 50 * unit
+        facts = []
+        if it.get("genres"):
+            facts.append(("Genres", " · ".join(it["genres"])))
+        if it.get("subgenres"):
+            facts.append(("Browse in", " · ".join(it["subgenres"])))
+        if it.get("studio"):
+            facts.append(("Studio" if it["kind"] == "movie" else "Network", it["studio"]))
+        if it.get("collection"):
+            facts.append(("Series", it["collection"]))
+        if it.get("channels"):
+            facts.append(("On", " · ".join(f"{n} {nm}" for n, nm in it["channels"][:5])))
+        for label, text in facts:
+            _txt(p, label.upper(), int(22 * unit), x, y + 24 * unit, YELLOW)
+            _txt(p, text, int(27 * unit), x + 170 * unit, y + 24 * unit, QColor(235, 230, 255), max_w=max_w - 170 * unit)
+            y += 40 * unit
+        y += 14 * unit
+        plot = (f"{it['tagline']}  " if it.get("tagline") else "") + (it.get("plot") or "")
+        pxp = int(28 * unit)
+        p.setFont(font("text", pxp))
+        for line in _wrap(plot or "No plot in the info file.", pxp, max_w, 6 if facts else 8):
+            p.setPen(QColor(235, 230, 255))
+            p.drawText(QPointF(x, y + pxp), line)
+            y += pxp * 1.35
+        # the cast strip
+        cast = it.get("cast") or []
+        cy = max(y + 40 * unit, 600 * unit)
+        _txt(p, "TOP BILLED CAST" if cast else "No cast in the info file for this title.", int(28 * unit),
+             80 * unit, cy, QColor("#ffffff") if cast else DIM)
+        cw, ch = 150 * unit, 200 * unit
+        pitch = cw + 30 * unit
+        visible = max(1, int((w - 160 * unit) / pitch))
+        ex = inf["x"]
+        if inf["c"] - ex.target > visible - 2:
+            ex.target = inf["c"] - (visible - 2)
+        elif inf["c"] - ex.target < 1:
+            ex.target = max(0, inf["c"] - 1)
+        if ex.step(dt):
+            self._dirty = True
+        x0 = 80 * unit - ex.v * pitch
+        for i, c in enumerate(cast):
+            cx = x0 + i * pitch
+            if cx > w or cx + cw < 0:
+                continue
+            sel = i == inf["c"]
+            r = QRectF(cx, cy + 22 * unit, cw, ch)
+            self._person(p, r, c["name"], c.get("photo") or "", unit, sel)
+            _txt(p, c["name"], int(23 * unit), r.left(), r.bottom() + 32 * unit,
+                 QColor("#ffffff") if sel else QColor(225, 220, 255), max_w=cw + 20 * unit)
+            if c.get("role"):
+                _txt(p, c["role"], int(20 * unit), r.left(), r.bottom() + 60 * unit, DIM, max_w=cw + 20 * unit)
+        self._hints(p, w, h, unit, ("◀▶ choose    OK their page    " if cast else "") + "BACK back")
+
+    def _paint_actor(self, p: QPainter, w: int, h: int, dt: float) -> None:
+        unit = h / 1080
+        a = self.actor
+        pg = a.get("page") or {"name": a["name"], "items": [], "photo": "", "bio": ""}
+        p.fillRect(QRectF(0, 0, w, h), BG)
+        _gradient(p, QRectF(0, 0, w, h * 0.5), False, ((0, QColor(40, 8, 80, 170)), (1, QColor(7, 0, 22, 0))))
+        self._header(p, w, h, unit)
+        pr = QRectF(80 * unit, 140 * unit, 300 * unit, 400 * unit)
+        self._person(p, pr, pg["name"], pg.get("photo") or "", unit)
+        x = pr.right() + 50 * unit
+        max_w = w - x - 80 * unit
+        px = _fit(pg["name"], "text", int(72 * unit), max_w)
+        _chrome_text(p, pg["name"], px, x, 140 * unit + px * 0.95)
+        y = 140 * unit + px * 1.25
+        n = len(pg.get("items") or [])
+        line = f"In {n} title{'s' if n != 1 else ''} on your service" if n else "Not in any title you can see right now"
+        if pg.get("description"):
+            line = pg["description"][:1].upper() + pg["description"][1:] + "   ·   " + line
+        _txt(p, line, int(30 * unit), x, y + 26 * unit, CYAN, max_w=max_w)
+        y += 56 * unit
+        bio = pg.get("bio") or ""
+        pxp = int(28 * unit)
+        p.setFont(font("text", pxp))
+        if bio:
+            for ln in _wrap(bio, pxp, max_w, 7):
+                p.setPen(QColor(235, 230, 255))
+                p.drawText(QPointF(x, y + pxp), ln)
+                y += pxp * 1.35
+        else:
+            msg = ("Your info files have no details for this person." if not pg.get("fetched")
+                   else "The lookup found no details for this name.")
+            _txt(p, msg, int(28 * unit), x, y + pxp, DIM, max_w=max_w)
+            y += pxp * 1.6
+        if pg.get("can_fetch"):
+            label = "⇩  Fetch from the internet"
+            p.setFont(font("text", int(30 * unit)))
+            bw = QFontMetricsF(p.font()).horizontalAdvance(label) + 70 * unit
+            by = max(y + 20 * unit, 420 * unit)
+            _pill(p, QRectF(x, by, bw, 64 * unit), label, a["focus"] == "fetch" and not a["busy"], unit)
+            _txt(p, "Asks first. Names the sites before anything is fetched.", int(22 * unit), x + bw + 24 * unit,
+                 by + 40 * unit, DIM, max_w=max_w - bw - 24 * unit)
+        if a.get("msg"):
+            _txt(p, a["msg"], int(26 * unit), x, 520 * unit, YELLOW, max_w=max_w)
+            if a["busy"]:
+                self._dirty = True
+        # their titles on this service
+        items = pg.get("items") or []
+        ty = 600 * unit
+        _txt(p, "ON YOUR SERVICE", int(28 * unit), 80 * unit, ty, QColor("#ffffff") if items else DIM)
+        tw_, th_ = 170 * unit, 255 * unit
+        pitch = tw_ + 24 * unit
+        visible = max(1, int((w - 160 * unit) / pitch))
+        ex = a["x"]
+        if a["t"] - ex.target > visible - 2:
+            ex.target = a["t"] - (visible - 2)
+        elif a["t"] - ex.target < 1:
+            ex.target = max(0, a["t"] - 1)
+        if ex.step(dt):
+            self._dirty = True
+        x0 = 80 * unit - ex.v * pitch
+        for i, (it, role) in enumerate(items):
+            tx = x0 + i * pitch
+            if tx > w or tx + tw_ < 0:
+                continue
+            sel = a["focus"] == "titles" and i == a["t"]
+            r = QRectF(tx, ty + 24 * unit, tw_, th_)
+            self._tile(p, r, {"item": it}, "poster", sel, unit)
+            _txt(p, it["title"], int(21 * unit), r.left(), r.bottom() + 30 * unit,
+                 QColor("#ffffff") if sel else DIM, max_w=tw_ + 10 * unit)
+            if role:
+                _txt(p, role, int(19 * unit), r.left(), r.bottom() + 56 * unit, CYAN, max_w=tw_ + 10 * unit)
+        hint = "▲▼◀▶ choose    OK " + ("fetch (asks first)" if a["focus"] == "fetch" else "open") + "    BACK back"
+        self._hints(p, w, h, unit, hint)
+
+    def _paint_confirm(self, p: QPainter, w: int, h: int) -> None:
+        """The question before anything goes online: who, which sites, what's kept."""
+        unit = h / 1080
+        c = self.confirm
+        p.fillRect(QRectF(0, 0, w, h), QColor(6, 0, 20, 220))
+        box = QRectF(w / 2 - 560 * unit, h / 2 - 250 * unit, 1120 * unit, 500 * unit)
+        path = QPainterPath()
+        path.addRoundedRect(box, 22 * unit, 22 * unit)
+        p.fillPath(path, QColor(22, 6, 50, 250))
+        p.setPen(QPen(QColor(PINK), 3 * unit))
+        p.drawPath(path)
+        x, mw = box.left() + 50 * unit, box.width() - 100 * unit
+        px = _fit(f"Look up {c['name']} on the internet?", "text", int(44 * unit), mw)
+        _chrome_text(p, f"Look up {c['name']} on the internet?", px, x, box.top() + 80 * unit)
+        y = box.top() + 140 * unit
+        lines = ["This will contact: " + ", ".join(c["sites"]),
+                 "Only the actor's name is sent. Nothing about you or your library.",
+                 "What it finds is saved on this computer, so it never asks about them again.",
+                 "Every lookup is written to the log: logs/actor_fetch.log"]
+        for i, ln in enumerate(lines):
+            _txt(p, ln, int(28 * unit), x, y, YELLOW if i == 0 else QColor(235, 230, 255), max_w=mw)
+            y += 48 * unit
+        bx = x
+        for i, label in enumerate(("Yes, look it up", "No")):
+            p.setFont(font("text", int(30 * unit)))
+            bw = QFontMetricsF(p.font()).horizontalAdvance(label) + 80 * unit
+            _pill(p, QRectF(bx, box.bottom() - 100 * unit, bw, 64 * unit), label, c["btn"] == i, unit)
+            bx += bw + 24 * unit
+        _txt(p, "◀▶ choose    OK    BACK no", int(22 * unit), box.right() - 380 * unit, box.bottom() - 60 * unit, DIM)
 
     def _paint_details(self, p: QPainter, w: int, h: int, dt: float) -> None:
         unit = h / 1080
@@ -2045,7 +2729,7 @@ class OnDemand:
                      QColor("#ffffff") if sel else DIM, max_w=tw_)
             if d["loading"]:
                 _txt(p, "Loading episodes…", int(30 * unit), 80 * unit, ey + 60 * unit, CYAN)
-        hint = "▲▼◀▶ choose    OK play    "
+        hint = "▲▼◀▶ choose    OK play    INFO cast & info    "
         if it["kind"] == "movie" or d["focus"] == "episodes":
             hint += "MENU watched / unwatched    "
         self._hints(p, w, h, unit, hint + "BACK back")

@@ -1343,6 +1343,12 @@ class TVWindow(QMainWindow):
             info["title"] = "Restricted channel"
             info["episode"] = self.state.lock_note or "Press OK and enter the PIN to watch"
             nxt = None
+        elif self.state.countdown:            # commercials filling the wait after a show: not the old title
+            cd = self.state.countdown
+            info["title"] = "Previews"
+            if cd.get("title"):
+                info["episode"] = f"Up next at {cd['ends_at'].strftime('%-I:%M')}: {cd['title']}"
+            nxt = None
         elif cur:
             info["title"] = cur.title
             code, ep_title = cur.episode()

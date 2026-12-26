@@ -1112,6 +1112,23 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         lay.addLayout(row)
         lay.addWidget(hint("Folders that contain your show folders, e.g. “…/Media/TV shows”."))
+        row = QHBoxLayout()
+        nfo_b = button("Episode info maker…")
+        nfo_b.clicked.connect(self._nfo_maker)
+        row.addWidget(nfo_b)
+        nfo_log = button("Show the lookup log…")
+        nfo_log.clicked.connect(self._nfo_log)
+        row.addWidget(nfo_log)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(hint("Writes the info files (.nfo) for a show numbered straight through, like anime ripped as "
+                           "1 to 170, when TinyMediaManager's seasons don't fit. You check every episode before "
+                           "anything is written, your videos are never renamed, and a write can be undone."))
+        self.nfo_lookup = QCheckBox("Let the episode info maker look up episode lists on the internet")
+        self.nfo_lookup.setChecked(bool(self.s.get("nfo_lookup", True)))
+        lay.addWidget(self.nfo_lookup)
+        lay.addWidget(hint("It always asks first and names the site, never runs by itself, and every lookup is "
+                           "logged. Untick to hide the lookup (applies after Save)."))
         self.auto_mount_libs = QCheckBox("Open the drives my library folders are on when this computer starts")
         self.auto_mount_libs.setChecked(bool(self.s.get("auto_mount_libraries")))
         lay.addWidget(self.auto_mount_libs)
@@ -2007,6 +2024,31 @@ class SettingsDialog(QDialog):
         if r == QMessageBox.Yes:
             musiclib.clear_history()
 
+    def _nfo_maker(self) -> None:
+        from .nfo_maker_dialog import NfoMakerDialog
+
+        NfoMakerDialog(self).exec()
+
+    def _nfo_log(self) -> None:
+        f = paths.data_dir() / "logs" / "episode_lookup.log"
+        try:
+            text = f.read_text()[-20000:]
+        except OSError:
+            text = ""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Episode list lookups")
+        dlg.resize(820, 480)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(hint("Every time the episode info maker went on the internet: when, which site, and what "
+                           "it asked for."))
+        box = QPlainTextEdit(text or "No lookups yet.")
+        box.setReadOnly(True)
+        lay.addWidget(box, 1)
+        ok = button("Close", "primary")
+        ok.clicked.connect(dlg.accept)
+        lay.addWidget(ok, 0, Qt.AlignRight)
+        dlg.exec()
+
     def _sort_titles(self) -> None:
         from .subgenre_dialog import SubgenreDialog
 
@@ -2091,6 +2133,7 @@ class SettingsDialog(QDialog):
         self.s["ondemand_music_volume"] = self.od_music.value()
         self.s["ondemand_preview_volume"] = self.od_pvol.value()
         self.s["ondemand_actor_fetch"] = self.od_fetch.isChecked()
+        self.s["nfo_lookup"] = self.nfo_lookup.isChecked()
         self.s["guide_music"] = self.gmusic.currentData()
         self.s["guide_preview"] = self.gpreview.isChecked()
         self.s["guide_audio"] = self.gaudio.currentData()

@@ -1,0 +1,352 @@
+"""Episode info maker (getsome/nfo_maker.py, getsome/episode_lookup.py, gui/nfo_maker_dialog.py): numbers
+from file names, rip-order numbering, the .nfo files it writes and how this app reads them back, Undo, and
+the rule that nothing goes online without the owner's Yes on the confirm box. Shows here are invented.
+Run: python3 -m pytest tests"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import socket
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from getsome import episode_lookup, media_index, nfo_maker  # noqa: E402
+
+SHOW = "Grimoire Knights"
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("GETSOME_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    return tmp_path
+
+
+@pytest.fixture()
+def no_network(monkeypatch):
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(a)
+        raise AssertionError(f"went online: {a!r}")
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    monkeypatch.setattr(socket, "create_connection", boom)
+    monkeypatch.setattr(socket.socket, "connect", boom)
+    return calls
+
+
+# ------------------------------------------------------------------ numbers from names
+
+@pytest.mark.parametrize("stem,expect", [
+    (f"{SHOW} - 061 - The Bell Tower", (61, None, None, False)),
+    (f"{SHOW} S01E061", (61, None, None, False)),
+    (f"{SHOW} - S01E07 - Night March", (7, None, None, False)),
+    (f"{SHOW} - S02E05 - Night March", (None, 2, 5, False)),
+    (f"[Group] {SHOW} - 12 [1080p][ABCD1234]", (12, None, None, False)),
+    (f"{SHOW} (2017) - 101 - A Title", (101, None, None, False)),
+    ("Episode 7", (7, None, None, False)),
+    (f"{SHOW} Ep.15 720p x264", (15, None, None, False)),
+    ("061", (61, None, None, False)),
+    ("061 - Opening Night", (61, None, None, False)),
+    (f"{SHOW} S00E01", (None, 0, 1, True)),
+    (f"{SHOW} OVA 1", (1, None, None, True)),
+    (f"{SHOW} 1080p x265 10bit", (None, None, None, False)),
+])
+def test_numbers_from_names(stem, expect):
+    assert nfo_maker.number_from_name(stem, SHOW) == expect
+
+
+def test_digits_in_the_show_name_are_not_the_episode():
+    assert nfo_maker.number_from_name("Mobile Suit 00 - 012", "Mobile Suit 00")[0] == 12
+    assert nfo_maker.number_from_name("Mobile Suit 00 012", "Mobile Suit 00")[0] == 12
+
+
+# ------------------------------------------------------------------ a messed-up show folder
+
+def _video(p: Path, t: float) -> Path:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"video " + p.name.encode())
+    os.utime(p, (t, t))
+    return p
+
+
+@pytest.fixture()
+def messy(tmp_path):
+    """10 episodes ripped in order 1-10. A tagger renamed 6-8 to season 2 names; 9-10 kept their numbers."""
+    show = tmp_path / "lib" / f"{SHOW} (2017)"
+    t0 = 1_700_000_000
+    vids = []
+    for n in range(1, 6):
+        vids.append(_video(show / "Season 1" / f"{SHOW} - S01E{n:03d} - Old {n}.mkv", t0 + n * 60))
+    for i, n in enumerate(range(6, 9), 1):
+        vids.append(_video(show / "Season 2" / f"{SHOW} - S02E{i:02d} - Wrong {i}.mkv", t0 + n * 60))
+    for n in (9, 10):
+        vids.append(_video(show / f"{SHOW} - {n:03d}.mkv", t0 + n * 60))
+    _video(show / "Extras" / "Making of.mkv", t0)
+    _video(show / f"{SHOW} - 003-trailer.mkv", t0)
+    (show / "Season 2" / f"{SHOW} - S02E01 - Wrong 1.nfo").write_text(
+        "<episodedetails><title>Wrong 1</title><season>2</season><episode>1</episode></episodedetails>")
+    (show / "tvshow.nfo").write_text(f"<tvshow><title>{SHOW}</title></tvshow>")
+    return show, vids
+
+
+def test_scan_skips_extras_and_reads_existing_nfo(messy):
+    show, vids = messy
+    files = nfo_maker.scan_folder(show, nfo_maker.show_name(show))
+    assert nfo_maker.show_name(show) == SHOW
+    assert len(files) == 10
+    wrong = [f for f in files if f.nfo_now]
+    assert len(wrong) == 1 and wrong[0].nfo_now["title"] == "Wrong 1" and wrong[0].nfo_now["season"] == "2"
+    names = nfo_maker.number(files, "names")
+    assert sorted(n for n in names.values() if n) == [1, 2, 3, 4, 5, 9, 10]
+    season_style = [f for f in files if f.name_season == 2]
+    assert len(season_style) == 3 and all(names[f.path] is None for f in season_style)
+
+
+def test_rip_order_recovers_the_absolute_numbers(messy):
+    show, vids = messy
+    files = nfo_maker.scan_folder(show, SHOW)
+    nums = nfo_maker.number(files, "dates")
+    assert [nums[v] for v in vids] == list(range(1, 11))
+    nums = nfo_maker.number(files, "dates", first=101)
+    assert nums[vids[0]] == 101 and nums[vids[-1]] == 110
+    assert not nfo_maker.duplicates(nums)
+
+
+def test_folder_order_and_duplicates(messy):
+    show, _ = messy
+    files = nfo_maker.scan_folder(show, SHOW)
+    nums = nfo_maker.number(files, "folder")
+    assert sorted(nums.values()) == list(range(1, 11))
+    nums[files[0].path] = 5
+    assert nfo_maker.duplicates(nums) == {5}
+
+
+# ------------------------------------------------------------------ writing, reading back, undo
+
+def _eps(n: int) -> list[dict]:
+    return [{"number": i, "title": f"Chapter {i} & more", "aired": f"2017-10-{i:02d}", "plot": "A <plot>.",
+             "source": "tvmaze", "source_id": 1000 + i} for i in range(1, n + 1)]
+
+
+def test_written_nfo_is_read_by_the_app(messy):
+    show, vids = messy
+    xml = nfo_maker.episode_xml(_eps(10)[6], 7, SHOW)
+    assert "&amp;" in xml and "&lt;plot&gt;" in xml and "<season>1</season>" in xml and "<episode>7</episode>" in xml
+    nfo = vids[6].with_suffix(".nfo")
+    nfo.write_text(xml)
+    ep = media_index._episode_info(vids[6])
+    assert (ep.season, ep.episode, ep.title) == (1, 7, "Chapter 7 & more")
+    show_xml = nfo_maker.tvshow_xml({"title": SHOW, "plot": "P", "premiered": "2017-10-03", "genres": ["Action"],
+                                     "source": "tvmaze", "id": 5})
+    assert "<genre>Action</genre>" in show_xml and '<uniqueid type="tvmaze" default="true">5</uniqueid>' in show_xml
+
+
+def test_write_then_undo_puts_everything_back(env, messy):
+    show, vids = messy
+    before = {v: (v.read_bytes(), v.stat().st_mtime) for v in vids}
+    old_nfo = vids[5].with_suffix(".nfo")
+    old_text = old_nfo.read_text()
+    files = nfo_maker.scan_folder(show, SHOW)
+    nums = nfo_maker.number(files, "dates")
+    eps = nfo_maker.by_number(_eps(10))
+    plan = [(f.path.with_suffix(".nfo"), nfo_maker.episode_xml(eps[nums[f.path]], nums[f.path], SHOW)) for f in files]
+    res = nfo_maker.write(show, plan)
+    assert res == {"written": 10, "replaced": 1, "errors": []}
+    assert all(v.read_bytes() == b and v.stat().st_mtime == t for v, (b, t) in before.items())   # videos untouched
+    order = media_index.scan_show(show).episodes
+    assert [e.path for e in order] == vids and [e.episode for e in order] == list(range(1, 11))
+    assert not list(show.rglob(".*.part"))
+
+    # someone edits one file afterwards: undo leaves that one alone
+    changed = vids[0].with_suffix(".nfo")
+    changed.write_text("<episodedetails><title>hand made</title></episodedetails>")
+    runs = nfo_maker.runs()
+    assert len(runs) == 1 and runs[0]["count"] == 10
+    u = nfo_maker.undo(runs[0]["dir"])
+    assert u["restored"] == 1 and u["removed"] == 8 and u["skipped"] == [str(changed)] and not u["errors"]
+    assert old_nfo.read_text() == old_text
+    assert changed.read_text().endswith("hand made</title></episodedetails>")
+    assert not vids[9].with_suffix(".nfo").exists()
+    assert nfo_maker.runs() == []                   # an undone write isn't offered again
+    assert all(v.read_bytes() == b for v, (b, _t) in before.items())
+
+
+def test_write_refuses_anything_but_nfo(env, messy):
+    show, vids = messy
+    res = nfo_maker.write(show, [(vids[0], "<x/>")])
+    assert res["written"] == 0 and res["errors"] and vids[0].read_bytes().startswith(b"video ")
+
+
+# ------------------------------------------------------------------ the lookup: never online without the Yes
+
+def test_no_lookup_without_a_permission(env, no_network):
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.search("", "tvmaze", SHOW)
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.search("made-up", "tvmaze", SHOW)
+    t = episode_lookup.grant("tvmaze", "search")
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.episodes(t, "tvmaze", [1])          # a search permission isn't an episode-list one
+    t = episode_lookup.grant("mal", "search")
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.search(t, "tvmaze", SHOW)            # nor for the other site
+    assert no_network == []
+
+
+def test_permission_runs_out_and_setting_off(env, no_network, monkeypatch):
+    t = episode_lookup.grant("tvmaze", "search")
+    real = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: real + episode_lookup.GRANT_SECONDS + 5)
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.search(t, "tvmaze", SHOW)
+    monkeypatch.undo()
+    from getsome import settings
+    s = settings.load()
+    s["nfo_lookup"] = False
+    settings.save(s)
+    assert not episode_lookup.lookup_allowed()
+    t = episode_lookup.grant("tvmaze", "search")
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.search(t, "tvmaze", SHOW)
+    assert no_network == []
+
+
+class _Resp(io.BytesIO):
+    def __init__(self, data, url):
+        super().__init__(json.dumps(data).encode())
+        self._url = url
+
+    def geturl(self):
+        return self._url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _fake_site(monkeypatch, answers: dict, redirect: str | None = None):
+    asked = []
+
+    def urlopen(req, timeout=None):
+        url = req.full_url
+        asked.append(url)
+        for k, v in answers.items():
+            if k in url:
+                return _Resp(v, redirect or url)
+        raise AssertionError(f"unexpected {url}")
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(episode_lookup.time, "sleep", lambda s: None)
+    return asked
+
+
+def test_a_permission_works_once_and_only_on_the_named_site(env, monkeypatch):
+    asked = _fake_site(monkeypatch, {"/search/shows": [{"score": 1, "show": {"id": 5, "name": SHOW,
+                                                                              "premiered": "2017-10-03"}}]})
+    t = episode_lookup.grant("tvmaze", "search")
+    res = episode_lookup.search(t, "tvmaze", SHOW)
+    assert res[0]["id"] == 5 and res[0]["year"] == 2017
+    assert all(u.startswith("https://api.tvmaze.com/") for u in asked)
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.search(t, "tvmaze", SHOW)            # used up
+    assert len(asked) == 1
+    log = (env / "data" / "logs" / "episode_lookup.log").read_text()
+    assert "api.tvmaze.com" in log and "1 found" in log and "stopped" in log
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup._get_json("https://elsewhere.example/x", "api.tvmaze.com")
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup._get_json("http://api.tvmaze.com/x", "api.tvmaze.com")
+
+
+def test_a_redirect_to_another_site_is_refused(env, monkeypatch):
+    _fake_site(monkeypatch, {"/search/shows": []}, redirect="https://elsewhere.example/x")
+    t = episode_lookup.grant("tvmaze", "search")
+    with pytest.raises(episode_lookup.NotAllowed):
+        episode_lookup.search(t, "tvmaze", SHOW)
+
+
+def test_tvmaze_episodes_in_absolute_order(env, monkeypatch):
+    eps = [{"id": 30 + i, "name": f"E{i}", "season": 2 if i > 3 else 1, "number": i - 3 if i > 3 else i,
+            "airdate": f"2018-01-{i:02d}", "summary": "<p>Plot &amp; more</p>", "type": "regular"} for i in range(1, 6)]
+    eps.insert(2, {"id": 99, "name": "Special", "season": 1, "number": None, "type": "significant_special"})
+    _fake_site(monkeypatch, {"/shows/5/episodes": list(reversed(eps))})
+    t = episode_lookup.grant("tvmaze", "episodes")
+    out = episode_lookup.episodes(t, "tvmaze", [5])
+    assert [e["title"] for e in out] == ["E1", "E2", "E3", "E4", "E5"]
+    assert [e["number"] for e in out] == [1, 2, 3, 4, 5]
+    assert out[0]["plot"] == "Plot & more" and out[3]["guide"] == "S02E01"
+
+
+def test_myanimelist_parts_are_joined_and_paged(env, monkeypatch):
+    def page(ids, more):
+        return {"pagination": {"has_next_page": more},
+                "data": [{"mal_id": i, "title": f"T{i}", "aired": "2019-01-01T00:00:00+00:00", "filler": i == 2}
+                         for i in ids]}
+    asked = _fake_site(monkeypatch, {"/anime/10/episodes?page=1": page([1, 2], True),
+                                     "/anime/10/episodes?page=2": page([3], False),
+                                     "/anime/20/episodes?page=1": page([1, 2], False)})
+    t = episode_lookup.grant("mal", "episodes")
+    out = episode_lookup.episodes(t, "mal", [10, 20])
+    assert [e["number"] for e in out] == [1, 2, 3, 4, 5]
+    assert [e["title"] for e in out] == ["T1", "T2", "T3", "T1", "T2"] and out[1]["filler"]
+    assert [e["part"] for e in out] == [1, 1, 1, 2, 2] and out[0]["aired"] == "2019-01-01"
+    assert all(u.startswith("https://api.jikan.moe/") for u in asked)
+
+
+# ------------------------------------------------------------------ the window
+
+@pytest.fixture()
+def qapp():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+def test_window_saying_no_never_goes_online(env, qapp, messy, no_network, monkeypatch):
+    from getsome.gui import nfo_maker_dialog as d
+
+    show, _ = messy
+    granted = []
+    monkeypatch.setattr(episode_lookup, "grant", lambda *a: granted.append(a) or "t")
+    monkeypatch.setattr(d, "ask_to_go_online", lambda *a: False)
+    dlg = d.NfoMakerDialog(folder=str(show))
+    dlg._search()
+    assert granted == [] and no_network == []
+
+
+def test_window_numbers_matches_and_writes(env, qapp, messy, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMessageBox
+
+    from getsome.gui import nfo_maker_dialog as d
+
+    show, vids = messy
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    dlg = d.NfoMakerDialog(folder=str(show))
+    assert dlg.name.text() == SHOW and dlg.table.rowCount() == 10
+    dlg.mode.setCurrentIndex(nfo_maker.MODES.index("dates"))
+    dlg.episodes, dlg.picked = _eps(10), [{"title": SHOW, "id": 5, "source": "tvmaze"}]
+    dlg._refresh()
+    ticked = [r for r in range(10) if dlg.table.item(r, d.COL_TICK).checkState() == Qt.Checked]
+    assert len(ticked) == 10 and dlg.write_b.isEnabled()
+    # typing a number that's already used unticks both until it's fixed
+    own = dlg.table.item(0, d.COL_NUM).text()
+    dlg.table.item(0, d.COL_NUM).setText("2")
+    assert sum(dlg.table.item(r, d.COL_TICK).checkState() == Qt.Checked for r in range(10)) == 8
+    dlg.table.item(0, d.COL_NUM).setText(own)
+    dlg._write()
+    order = media_index.scan_show(show).episodes
+    assert [e.path for e in order] == vids and order[6].title == "Chapter 7 & more"
+    assert not (show / "tvshow.nfo").read_text().count("uniqueid")      # its own tvshow.nfo is kept
+    assert len(nfo_maker.runs()) == 1

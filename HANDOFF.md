@@ -738,6 +738,11 @@ seasons numbers straight through again (owner, 26 Dec: blank past season 1 befor
 stops the counting and later ones stay blank with a tip), (b) rip order: file dates oldest first (a rename doesn't change a file's date, so
 this recovers the order after a bad rename), or (c) folder order by name; "first number" for (b)/(c). Any number
 can be typed over; a number used twice turns red and those rows aren't written. Specials (S00, OVA…) stay unticked.
+"Rename videos…" (owner, 26 Dec: TVmaze had only part of Black Clover and the MyAnimeList lookup timed out on his
+PC, so he wanted plain "Show - 001" names for TinyMediaManager's AniDB scraper in absolute order): renames each
+numbered video, and its side files with the same name (.nfo, .srt, -thumb.jpg…), to "<Show> - 001" in the folder it
+is in, after a list of every old and new name and a press of Rename; refuses if a new name is taken; the names are
+saved first (nfo_maker/renames/) and "Undo a rename…" puts them back. Red and blank numbers and specials are skipped.
 "Look it up as" starts as the tvshow.nfo title or the folder name without "(Year)"; "Search for the show…" asks
 first (confirm box, default No, names the site and says only the typed name is sent), then lists matches to
 tick (several = parts joined oldest first); "Get the episode list…" asks again. "Write info files" asks once more

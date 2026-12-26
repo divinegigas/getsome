@@ -174,6 +174,14 @@ class NfoMakerDialog(QDialog):
         undo_b = button("Undo a write…")
         undo_b.clicked.connect(self._undo)
         row.addWidget(undo_b)
+        ren_b = button("Rename videos…")
+        ren_b.setToolTip("Rename the videos to “Show - 001” … by their numbers here, for TinyMediaManager's "
+                         "absolute order. Shows every old and new name first; Undo puts them back.")
+        ren_b.clicked.connect(self._rename)
+        row.addWidget(ren_b)
+        unren_b = button("Undo a rename…")
+        unren_b.clicked.connect(self._undo_rename)
+        row.addWidget(unren_b)
         close = button("Close")
         close.clicked.connect(self.accept)
         row.addWidget(close)
@@ -514,4 +522,93 @@ class NfoMakerDialog(QDialog):
         QMessageBox.information(self, "Undo a write", msg)
         if self.folder:
             self.ticks = {}
+            self._load(self.folder)
+
+    # ------------------------------------------------------------------ renaming (owner's press only)
+
+    def _rename(self) -> None:
+        if not self.folder:
+            return
+        show_title = self.name.text().strip() or nfo_maker.show_name(self.folder)
+        plan = nfo_maker.rename_plan(self.files, self.numbers, show_title)
+        if not plan:
+            QMessageBox.information(self, "Rename videos", "Nothing to rename: every numbered video already has "
+                                    "its straight-through name (videos with no number or a red number are skipped).")
+            return
+        problems = nfo_maker.rename_problems(plan)
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Rename videos")
+        dlg.resize(820, 520)
+        lay = QVBoxLayout(dlg)
+        vids = sum(1 for o, _n in plan if o.suffix.lower() in nfo_maker.media_index.VIDEO_EXTS)
+        lay.addWidget(hint(f"{vids} videos and {len(plan) - vids} side files (info, subtitles, pictures with the "
+                           f"same name) get new names in the folders they're in now. Nothing is moved, changed or "
+                           f"deleted, and “Undo a rename…” puts the old names back."))
+        lst = QListWidget()
+        for o, n in plan:
+            lst.addItem(f"{Path(o).relative_to(self.folder)}   →   {Path(n).name}")
+        lay.addWidget(lst, 1)
+        if problems:
+            lay.addWidget(hint("Can't rename yet:\n" + "\n".join(f"• {p}" for p in problems[:8])))
+        row = QHBoxLayout()
+        go = button("Rename", "primary")
+        go.setEnabled(not problems)
+        go.clicked.connect(dlg.accept)
+        cancel = button("Cancel")
+        cancel.clicked.connect(dlg.reject)
+        row.addStretch(1)
+        row.addWidget(go)
+        row.addWidget(cancel)
+        lay.addLayout(row)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        res = nfo_maker.rename(self.folder, plan)
+        msg = f"Renamed {res['renamed']} file{'s' if res['renamed'] != 1 else ''}."
+        if res["errors"]:
+            msg += f"\n\n{len(res['errors'])} couldn't be renamed:\n" + "\n".join(
+                f"• {Path(p).name if p else ''} {e}".strip() for p, e in res["errors"][:6])
+        msg += "\n\nIn TinyMediaManager, set the show to absolute order and turn its renamer off before scraping."
+        QMessageBox.information(self, "Rename videos", msg)
+        self.ticks, self.edits = {}, {}
+        self._load(self.folder)
+
+    def _undo_rename(self) -> None:
+        runs = nfo_maker.rename_runs()
+        if not runs:
+            QMessageBox.information(self, "Undo a rename", "Nothing to undo: no videos have been renamed here yet.")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Undo a rename")
+        dlg.resize(640, 360)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(hint("Pick a rename to undo. Every file gets its old name back, unless it's gone or its old "
+                           "name is taken again."))
+        lst = QListWidget()
+        for run in runs:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(run["at"]))
+            it = QListWidgetItem(f"{when}   ·   {Path(run['folder']).name}   ·   {run['count']} files")
+            it.setData(Qt.UserRole, run["dir"])
+            lst.addItem(it)
+        lst.setCurrentRow(0)
+        lay.addWidget(lst, 1)
+        row = QHBoxLayout()
+        go = button("Undo this rename", "primary")
+        go.clicked.connect(dlg.accept)
+        cancel = button("Cancel")
+        cancel.clicked.connect(dlg.reject)
+        row.addStretch(1)
+        row.addWidget(go)
+        row.addWidget(cancel)
+        lay.addLayout(row)
+        if dlg.exec() != QDialog.Accepted or not lst.currentItem():
+            return
+        res = nfo_maker.rename_undo(lst.currentItem().data(Qt.UserRole))
+        msg = f"Gave {res['restored']} file{'s' if res['restored'] != 1 else ''} their old names back."
+        if res["skipped"]:
+            msg += f"\n\n{len(res['skipped'])} were left as they are (gone, or the old name is taken)."
+        if res["errors"]:
+            msg += f"\n\n{len(res['errors'])} couldn't be renamed back."
+        QMessageBox.information(self, "Undo a rename", msg)
+        if self.folder:
+            self.ticks, self.edits = {}, {}
             self._load(self.folder)

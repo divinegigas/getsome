@@ -376,3 +376,47 @@ def test_a_missing_season_stops_the_counting(tmp_path):
         (d / f"Show - S{s:02d}E01.mkv").write_bytes(b"x")
     nums = nfo_maker.number(nfo_maker.scan_folder(show, "Show"), "names")
     assert sorted(v for v in nums.values() if v is not None) == [1]
+
+
+def test_rename_to_straight_through_names_and_undo(env, tmp_path):
+    show = tmp_path / "Black Clover"
+    show.mkdir()
+    names = ["Black Clover - S01E01.mkv", "Black Clover - S01E02.mkv", "Black Clover - S02E01.mkv"]
+    for n in names:
+        (show / n).write_bytes(n.encode())
+    (show / "Black Clover - S02E01.nfo").write_text("<episodedetails/>")
+    (show / "Black Clover - S02E01.en.srt").write_text("1")
+    files = nfo_maker.scan_folder(show, "Black Clover")
+    nums = nfo_maker.number(files, "names")
+    plan = nfo_maker.rename_plan(files, nums, "Black Clover")
+    assert nfo_maker.rename_problems(plan) == []
+    res = nfo_maker.rename(show, plan)
+    assert res["renamed"] == 5 and not res["errors"]
+    got = sorted(p.name for p in show.iterdir())
+    assert got == ["Black Clover - 001.mkv", "Black Clover - 002.mkv", "Black Clover - 003.en.srt",
+                   "Black Clover - 003.mkv", "Black Clover - 003.nfo"]
+    assert (show / "Black Clover - 003.mkv").read_bytes() == b"Black Clover - S02E01.mkv"
+    run = nfo_maker.rename_runs()[0]
+    back = nfo_maker.rename_undo(run["dir"])
+    assert back["restored"] == 5
+    assert sorted(p.name for p in show.iterdir()) == sorted(names + ["Black Clover - S02E01.nfo",
+                                                                     "Black Clover - S02E01.en.srt"])
+
+
+def test_rename_swaps_and_refuses_a_taken_name(env, tmp_path):
+    show = tmp_path / "Show"
+    show.mkdir()
+    a, b = show / "Show - 001.mkv", show / "Show - 002.mkv"
+    a.write_bytes(b"a")
+    b.write_bytes(b"b")
+    files = nfo_maker.scan_folder(show, "Show")
+    nums = {a: 2, b: 1}
+    res = nfo_maker.rename(show, nfo_maker.rename_plan(files, nums, "Show"))
+    assert res["renamed"] == 2 and a.read_bytes() == b"b" and b.read_bytes() == b"a"
+    c = show / "Show - x.mkv"
+    c.write_bytes(b"c")
+    (show / "Show - 003.nfo").write_text("other")
+    files = nfo_maker.scan_folder(show, "Show")
+    plan = [(c, show / "Show - 002.mkv")]
+    assert nfo_maker.rename_problems(plan)
+    assert nfo_maker.rename(show, plan)["renamed"] == 0 and c.exists()

@@ -11,7 +11,8 @@ actually work with anime that would be sick". So:
   * nothing is written until the owner presses Write; then each video gets "<same name>.nfo" with season 1
     and its absolute episode number (how Kodi and this app order an anime), title, air date and plot.
 
-This module never goes online and never renames, moves or deletes a video file. It only writes .nfo files
+This module never goes online and never moves or deletes a video file; it renames videos only through
+rename() below, which the window calls after the owner has seen every old and new name and pressed Rename. It only writes .nfo files
 next to the videos (and a tvshow.nfo only when the show has none). Every .nfo it would replace is copied to
 the app's own data folder first (nfo_maker/runs/), and Undo puts them back (or removes the ones it made),
 skipping any file that has been changed since, so a later TinyMediaManager run is never undone by mistake.
@@ -370,3 +371,150 @@ def undo(run_dir: str | Path) -> dict:
             errors.append((str(nfo), str(e)))
     run.rename(run.with_name(run.name + "-undone"))
     return {"restored": restored, "removed": removed, "skipped": skipped, "errors": errors}
+
+
+# ------------------------------------------------------------------ renaming to straight-through numbers
+#
+# Owner, 26 Dec: TVmaze had only part of a long anime and the MyAnimeList lookup timed out, so "the rename is
+# the best way … like show name episode number" — rename the videos to "<Show> - 001.mkv" … so
+# TinyMediaManager's AniDB scraper in absolute order can match them. Only on the owner's press of Rename after
+# seeing every old and new name; each video's own side files (same name: .nfo, .srt, -thumb.jpg…) move with
+# it; nothing is deleted or moved to another folder; Undo puts every old name back.
+
+_BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def safe_show_name(title: str) -> str:
+    t = _BAD_CHARS.sub(" ", title or "").strip(" .")
+    return re.sub(r"\s+", " ", t) or "Episode"
+
+
+def rename_plan(files: list[EpisodeFile], numbers: dict[Path, int | None], show_title: str) -> list[tuple[Path, Path]]:
+    """(old, new) for every numbered, non-special video whose name isn't already right, plus its side files.
+    Numbers used twice are left out. Same folder only."""
+    dups = duplicates(numbers)
+    nums = [n for f in files if (n := numbers.get(f.path)) is not None and not f.special and n not in dups]
+    width = max(3, len(str(max(nums)))) if nums else 3
+    show = safe_show_name(show_title)
+    out: list[tuple[Path, Path]] = []
+    for f in files:
+        n = numbers.get(f.path)
+        if n is None or f.special or n in dups:
+            continue
+        new_stem = f"{show} - {n:0{width}d}"
+        old_stem = f.path.stem
+        if old_stem == new_stem:
+            continue
+        out.append((f.path, f.path.with_name(new_stem + f.path.suffix)))
+        try:
+            siblings = list(f.path.parent.iterdir())
+        except OSError:
+            siblings = []
+        for s in siblings:
+            if s == f.path or not s.is_file() or s.suffix.lower() in media_index.VIDEO_EXTS:
+                continue
+            if s.name.startswith(old_stem + ".") or s.name.startswith(old_stem + "-"):
+                out.append((s, s.with_name(new_stem + s.name[len(old_stem):])))
+    return out
+
+
+def _renames_dir() -> Path:
+    return paths.data_dir() / "nfo_maker" / "renames"
+
+
+def rename_problems(plan: list[tuple[Path, Path]]) -> list[str]:
+    """Why the plan can't run as it is (a new name taken by a file that isn't being renamed, two files to one
+    name), or [] when it's safe."""
+    olds = {Path(o) for o, _n in plan}
+    seen: set[Path] = set()
+    out = []
+    for o, n in plan:
+        n = Path(n)
+        if n in seen:
+            out.append(f"two files would both be named {n.name}")
+        seen.add(n)
+        if n.exists() and n not in olds:
+            out.append(f"{n.name} is already there")
+    return out
+
+
+def rename(folder: Path, plan: list[tuple[Path, Path]]) -> dict:
+    """Rename every (old, new) in two steps (through hidden temporary names, so swaps work). The list of
+    names is saved before anything moves, so Undo always works. {"renamed", "errors": [(path, msg)]}."""
+    problems = rename_problems(plan)
+    if problems:
+        return {"renamed": 0, "errors": [("", p) for p in problems]}
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    run = _renames_dir() / stamp
+    i = 1
+    while run.exists():
+        i += 1
+        run = _renames_dir() / f"{stamp}-{i}"
+    run.mkdir(parents=True)
+    entries = [{"old": str(o), "new": str(n)} for o, n in plan]
+    manifest = {"folder": str(folder), "at": time.time(), "files": entries}
+    (run / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    errors, moved = [], []
+    for k, ent in enumerate(entries):
+        o = Path(ent["old"])
+        tmp = o.with_name(f".rename-{stamp}-{k:05d}{o.suffix}")
+        try:
+            o.rename(tmp)
+            ent["tmp"] = str(tmp)
+            moved.append(ent)
+        except OSError as e:
+            errors.append((str(o), str(e)))
+    done = []
+    for ent in moved:
+        tmp, n = Path(ent["tmp"]), Path(ent["new"])
+        try:
+            if n.exists():
+                raise OSError(f"{n.name} appeared while renaming")
+            tmp.rename(n)
+            done.append({"old": ent["old"], "new": ent["new"]})
+        except OSError as e:
+            errors.append((ent["old"], str(e)))
+            try:
+                tmp.rename(ent["old"])
+            except OSError:
+                pass
+    manifest["files"] = done
+    (run / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    if not done:
+        shutil.rmtree(run, ignore_errors=True)
+    return {"renamed": len(done), "errors": errors}
+
+
+def rename_runs() -> list[dict]:
+    out = []
+    if not _renames_dir().is_dir():
+        return out
+    for d in sorted(_renames_dir().iterdir(), reverse=True):
+        if not d.is_dir() or d.name.endswith("-undone"):
+            continue
+        try:
+            m = json.loads((d / "manifest.json").read_text())
+        except (OSError, ValueError):
+            continue
+        out.append({"dir": str(d), "folder": m.get("folder", ""), "at": m.get("at", 0), "count": len(m.get("files", []))})
+    return out
+
+
+def rename_undo(run_dir: str | Path) -> dict:
+    """Give every file of one rename run its old name back. A file that's gone, or whose old name is taken
+    again, is left as it is and listed in "skipped"."""
+    run = Path(run_dir)
+    m = json.loads((run / "manifest.json").read_text())
+    restored, skipped, errors = 0, [], []
+    for ent in reversed(m.get("files", [])):
+        o, n = Path(ent["old"]), Path(ent["new"])
+        if not n.exists() or o.exists():
+            skipped.append(str(n))
+            continue
+        try:
+            n.rename(o)
+            restored += 1
+        except OSError as e:
+            errors.append((str(n), str(e)))
+    run.rename(run.with_name(run.name + "-undone"))
+    return {"restored": restored, "skipped": skipped, "errors": errors}

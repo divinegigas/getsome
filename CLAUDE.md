@@ -23,6 +23,13 @@ scheduling and playback engine and adding a proper GUI and polish.
   confirm box naming the sites; never in the background, at startup, in a Build or upkeep ("I don't want a
   backdoor"). `actors.fetch()` needs a one-time `actors.grant()` token; only the TV confirm box calls `grant()`.
   Keep it that way, and keep the tests in `tests/test_ondemand_browse.py` passing.
+  **Fifth (owner, 25 Dec): the episode info maker's lookup** (`episode_lookup.py`, setup window → Settings → TV
+  library → "Episode info maker…"): searching for a show and fetching its episode list (TVmaze or MyAnimeList
+  through Jikan, no account or key) only after the owner says yes on a confirm box (default No) that names the
+  site; one-time `episode_lookup.grant()` tokens per search / per episode list, called only from that box; never
+  in the background, at startup, in a Build or upkeep; "Let the episode info maker look up…" off hides it and
+  refuses; every lookup logged. It writes only `.nfo` files (copies of replaced ones kept for Undo), never
+  renames, moves or changes a video. Keep the tests in `tests/test_nfo_maker.py` passing.
 - **Setup window:** making channels must be as easy as possible. Sensible defaults, templates, folder pickers instead of typed paths. Sequential (remembers its place, staggered start points) or shuffle, per channel and per show. Time blocks, broadcast hours, sign-off, and off-air modes (static, bars, infomercials). Reads TinyMediaManager `.nfo` files. "Launch straight into TV" is OFF by default.
 - **Channel line-up:** 1 VacuumTube, 97 Steam, 98 RetroDECK (none of them in XCable), 2 Audiobooks, 3 Music On Demand, 4 On Demand (video),
   5 the TV guide; the owner's channels start at 6 (`model.RESERVED_UP_TO`). 74–76 the news channels, 70–73 and 77–79 the owner's own live channels (when on).
@@ -95,6 +102,8 @@ getsome/autopop.py       auto-create channels: group shows/films by genre, ratin
 getsome/artwork.py       finds poster/fanart/logo/episode-thumb art next to shows and films
 getsome/subgenres.py     On Demand's finer genre rows (Treasure hunts, Martial arts...): rules + owner's overrides (GUI: gui/subgenre_dialog.py)
 getsome/actors.py        On Demand cast + actor pages: NFO cast, .actors photos, the ask-first lookup (grant/fetch), its cache and log
+getsome/nfo_maker.py     episode info maker (no network): numbers from names / rip dates / folder order, episode .nfo writing, Undo (GUI: gui/nfo_maker_dialog.py)
+getsome/episode_lookup.py  its ask-first episode-list lookup (TVmaze, MyAnimeList via Jikan): grant/search/episodes, log
 getsome/ondemand.py      On Demand data: catalog of the library (+NFO, art, restrictions), show episodes, viewing history
 getsome/musiclib.py      Music On Demand data: music folders scan (mutagen tags), albums/artists, covers, history, visualizer analysis
 getsome/booklib.py       Audiobooks data: books (folders or .m4b chapters), authors, narrators, descriptions, places per book

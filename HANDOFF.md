@@ -30,6 +30,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | Commercials for long waits (21 Dec) | ✅ **confirmed by the owner (21 Dec) on the head PC and the cable box** (v2026.12.21.3; a box needs the update too) · the guide preview showing them is 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
+| Episode info maker (25 Dec) | 🔨 built, waiting on the owner's test: Settings → TV library → "Episode info maker…" writes episode .nfo files for shows numbered straight through (anime), with an ask-first episode-list lookup and Undo; see "Episode info maker" |
 | Play counts kept through a Build (22 Dec) | 🔨 built, waiting on the owner's test: shuffled films and episodes carry on with their "fewest plays first" rotation after a Build instead of starting over, and films new to a channel come first; see "Play counts kept through a Build" |
 | Schedule tabs (21 Dec) | 🔨 built, waiting on the owner's test: the setup window has Current / Future / Last tabs; Future is a whole second schedule (make, edit, build) that Export puts on the air at once, the old one kept on Last to restore; special channels listed with their settings; On Demand and the live channels belong to the schedule and go to the cable boxes; see "Schedule tabs" |
 | Regular Steam for channel 97 (12 Dec) | ✅ **confirmed by the owner (21 Dec)**: channel 97 installs Fedora's Steam (adds RPM Fusion if needed, asks for the password), Settings → System & fixes → "Remove Flatpak Steam…" / "Install regular Steam…"; see "Steam (channel 97)" |
@@ -721,6 +722,51 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## Episode info maker (25 Dec, owner's request)
+Owner: TinyMediaManager split an anime ripped in absolute order (1 to N) into the guide's seasons, renamed part of
+it and has no undo; wanted "a NFO creator like TMM in the setup screen that would actually work with anime".
+Built on branch `claude/anime-nfo-maker` (not pushed when written).
+
+**What the owner sees** (setup window → Settings → Libraries → TV library → "Episode info maker…",
+`gui/nfo_maker_dialog.py`): pick a show from the library (or "Another folder…"); every episode video is listed
+(extras, trailers, hidden files left out) by number, with its file date, the info file there now, and the episode
+from the list. Numbers come from (a) the file names ("061", "- 061 -", "E061", "Ep.61", "Episode 61", "[061]",
+"S01E061"; the show's own name is stripped first so digits in it don't count; S02E05-style names aren't absolute
+and are left blank with a tip), (b) rip order: file dates oldest first (a rename doesn't change a file's date, so
+this recovers the order after a bad rename), or (c) folder order by name; "first number" for (b)/(c). Any number
+can be typed over; a number used twice turns red and those rows aren't written. Specials (S00, OVA…) stay unticked.
+"Look it up as" starts as the tvshow.nfo title or the folder name without "(Year)"; "Search for the show…" asks
+first (confirm box, default No, names the site and says only the typed name is sent), then lists matches to
+tick (several = parts joined oldest first); "Get the episode list…" asks again. "Write info files" asks once more
+and writes `<video name>.nfo` per ticked video: season 1, the absolute episode number, title, air date, plot,
+uniqueid (Kodi style; `media_index._episode_info` reads season/episode/title, so the show plays 1, 2, 3…), plus a
+tvshow.nfo only if the show has none. Then Rescan in "Add shows".
+
+**Files and Undo** (`nfo_maker.py`, no Qt, no network): only `.nfo` paths are written (atomic .part + replace).
+Before writing, each run copies every .nfo it replaces into `data/nfo_maker/runs/<time>/` with a manifest (written
+before the first write). "Undo a write…" lists runs (newest first, last 20 kept): restores replaced files, removes
+the ones it made, and skips any file changed since (checked by hash), so a later TinyMediaManager run or a hand
+edit is never undone. Undone runs are renamed `-undone` and not offered again.
+
+**The lookup** (`episode_lookup.py`): sources with no account or key: TVmaze (`api.tvmaze.com`, default: English
+titles, air dates, plots; regular episodes in order = absolute numbers, specials left out) and MyAnimeList through
+Jikan (`api.jikan.moe`, unofficial read-only API: MyAnimeList's own numbering, filler/recap marks shown, no plots;
+pages of 100 with a pause, 3 requests a second limit; some long anime are split into one entry per part, hence
+joining). AniDB was considered: its API needs a client registered with AniDB and has no title search (only a
+daily titles dump), so it can't work out of the box. TheTVDB and TMDB need API keys. Permission model as for actor
+lookups: `grant(source, "search"|"episodes")` (only the confirm boxes call it) gives a one-time token for that site
+and that kind of request, 2 minutes; every request and redirect is checked against the one host; HTTP 429 waits and
+retries twice; Settings → TV library → "Let the episode info maker look up episode lists on the internet"
+(`nfo_lookup`, default on) hides the button and makes both refuse; every lookup and refusal goes to
+`data/logs/episode_lookup.log` ("Show the lookup log…" next to the button).
+
+**Tests**: `tests/test_nfo_maker.py` (28): name patterns, rip-order recovery after a season-style rename, duplicates,
+written NFO read back by `media_index`, write + Undo (videos untouched, changed file skipped), only .nfo written,
+no network without a grant (wrong site/kind, used, expired, setting off, other host, redirect), TVmaze and Jikan
+parsing (specials out, parts joined, paging), the window (No never goes online; numbering, ticks, write).
+**Not tested**: a live lookup (the build sandbox couldn't reach either site; the answers are parsed from their
+documented formats), a real library on the owner's drive, the cable box (not involved: setup only).
 
 ## On Demand browsing: tabs, finer genres, cast and actor pages (23 Dec, owner's request; released v2026.12.23, owner tested it the same day: genres, cast and lookup "so much better")
 **Change (23 Dec, owner):** OK on a Continue watching tile (every tab) now opens the title's page instead of resuming: the Resume button is first and highlighted (one more OK carries on), a show's episode strip sits on that episode, and Cast & info is on the same row. `open_details(..., focus_episode=False)`.

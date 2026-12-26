@@ -106,9 +106,9 @@ def test_scan_skips_extras_and_reads_existing_nfo(messy):
     wrong = [f for f in files if f.nfo_now]
     assert len(wrong) == 1 and wrong[0].nfo_now["title"] == "Wrong 1" and wrong[0].nfo_now["season"] == "2"
     names = nfo_maker.number(files, "names")
-    assert sorted(n for n in names.values() if n) == [1, 2, 3, 4, 5, 9, 10]
-    season_style = [f for f in files if f.name_season == 2]
-    assert len(season_style) == 3 and all(names[f.path] is None for f in season_style)
+    assert sorted(n for n in names.values() if n) == list(range(1, 11))
+    season_style = [f for f in files if f.name_season == 2]       # counted on after season 1's last (5)
+    assert sorted(names[f.path] for f in season_style) == [6, 7, 8]
 
 
 def test_rip_order_recovers_the_absolute_numbers(messy):
@@ -350,3 +350,29 @@ def test_window_numbers_matches_and_writes(env, qapp, messy, monkeypatch):
     assert [e.path for e in order] == vids and order[6].title == "Chapter 7 & more"
     assert not (show / "tvshow.nfo").read_text().count("uniqueid")      # its own tvshow.nfo is kept
     assert len(nfo_maker.runs()) == 1
+
+
+def test_season_style_names_past_season_1_count_on(tmp_path):
+    show = tmp_path / "Black Clover"
+    for s, n in ((1, 3), (2, 2), (3, 2)):
+        d = show / f"Season {s}"
+        d.mkdir(parents=True)
+        for e in range(1, n + 1):
+            (d / f"Black Clover - S{s:02d}E{e:02d}.mkv").write_bytes(b"x")
+    (show / "Season 3" / "Black Clover - S00E01 - OVA.mkv").write_bytes(b"x")
+    files = nfo_maker.scan_folder(show, "Black Clover")
+    nums = nfo_maker.number(files, "names")
+    got = sorted(n for n in nums.values() if n is not None)
+    assert got == [1, 2, 3, 4, 5, 6, 7]
+    s3e2 = next(f.path for f in files if "S03E02" in f.rel)
+    assert nums[s3e2] == 7
+
+
+def test_a_missing_season_stops_the_counting(tmp_path):
+    show = tmp_path / "Show"
+    for s in (1, 3):
+        d = show / f"Season {s}"
+        d.mkdir(parents=True)
+        (d / f"Show - S{s:02d}E01.mkv").write_bytes(b"x")
+    nums = nfo_maker.number(nfo_maker.scan_folder(show, "Show"), "names")
+    assert sorted(v for v in nums.values() if v is not None) == [1]

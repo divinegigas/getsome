@@ -268,6 +268,9 @@ class NfoMakerDialog(QDialog):
                 if n is not None and n in dups:
                     num.setForeground(QBrush(QColor(WARN)))
                     num.setToolTip("More than one video has this number")
+                elif n is not None and f.name_season and f.name_number is None:
+                    num.setToolTip(f"The name says season {f.name_season} episode {f.name_episode}; counted on "
+                                   f"from the last episode of the season before it in this folder.")
                 elif n is None and f.name_season:
                     num.setToolTip(f"The name says season {f.name_season} episode {f.name_episode}, which isn't a "
                                    f"straight-through number. Type the number, or number by rip order.")

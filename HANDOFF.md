@@ -732,8 +732,10 @@ Built on branch `claude/anime-nfo-maker` (not pushed when written).
 `gui/nfo_maker_dialog.py`): pick a show from the library (or "Another folder…"); every episode video is listed
 (extras, trailers, hidden files left out) by number, with its file date, the info file there now, and the episode
 from the list. Numbers come from (a) the file names ("061", "- 061 -", "E061", "Ep.61", "Episode 61", "[061]",
-"S01E061"; the show's own name is stripped first so digits in it don't count; S02E05-style names aren't absolute
-and are left blank with a tip), (b) rip order: file dates oldest first (a rename doesn't change a file's date, so
+"S01E061"; the show's own name is stripped first so digits in it don't count; S02E05-style names past season 1 are
+counted on from the highest episode of the season before them in the same folder, so a show a tagger split into
+seasons numbers straight through again (owner, 26 Dec: blank past season 1 before this); a season with no files
+stops the counting and later ones stay blank with a tip), (b) rip order: file dates oldest first (a rename doesn't change a file's date, so
 this recovers the order after a bad rename), or (c) folder order by name; "first number" for (b)/(c). Any number
 can be typed over; a number used twice turns red and those rows aren't written. Specials (S00, OVA…) stay unticked.
 "Look it up as" starts as the tvshow.nfo title or the folder name without "(Year)"; "Search for the show…" asks

@@ -163,13 +163,49 @@ def number(files: list[EpisodeFile], mode: str, first: int = 1) -> dict[Path, in
     """The absolute number for each file: from its name, or counting up from `first` in rip order (file
     dates, oldest first) or folder order. Specials are left out of the counting."""
     if mode == "names":
-        return {f.path: (None if f.special else f.name_number) for f in files}
+        out = {f.path: (None if f.special else f.name_number) for f in files}
+        out.update(season_numbers(files))
+        return out
     regular = [f for f in files if not f.special]
     if mode == "dates":
         regular.sort(key=lambda f: (f.mtime, _natural(f.rel)))
     out: dict[Path, int | None] = {f.path: None for f in files}
     for i, f in enumerate(regular):
         out[f.path] = first + i
+    return out
+
+
+def _sxe(f: EpisodeFile) -> tuple[int, int] | None:
+    """(season, episode) when the file name is season-style (S01E05, S02E05…), else None."""
+    m = _SXE.search(Path(f.rel).stem)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def season_numbers(files: list[EpisodeFile]) -> dict[Path, int]:
+    """Straight-through numbers for season-style names past season 1 (owner, 26 Dec: after TinyMediaManager
+    renamed a show ripped 1-170 into seasons, everything past season 1 came up blank).
+
+    Counted from the folder itself, so it follows whatever split the renamer used: season 2 starts after
+    the highest season-1 episode on disk, season 3 after the highest season-2 one, and so on. A season with
+    no files at all stops the counting there (its length can't be known), so later seasons stay blank."""
+    last: dict[int, int] = {}
+    for f in files:
+        se = _sxe(f)
+        if se and se[0] >= 1 and not f.special:
+            last[se[0]] = max(last.get(se[0], 0), se[1])
+    if 1 not in last:
+        return {}
+    offset = {1: 0}
+    s = 1
+    while s + 1 in last:
+        offset[s + 1] = offset[s] + last[s]
+        s += 1
+    out: dict[Path, int] = {}
+    for f in files:
+        se = _sxe(f)
+        if f.special or not se or se[0] < 2 or se[0] not in offset:
+            continue
+        out[f.path] = offset[se[0]] + se[1]
     return out
 
 

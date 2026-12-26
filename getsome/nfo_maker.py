@@ -376,7 +376,7 @@ def undo(run_dir: str | Path) -> dict:
 # ------------------------------------------------------------------ renaming to straight-through numbers
 #
 # Owner, 26 Dec: TVmaze had only part of a long anime and the MyAnimeList lookup timed out, so "the rename is
-# the best way … like show name episode number" — rename the videos to "<Show> - 001.mkv" … so
+# the best way … like show name episode number" — rename the videos to "<Show> - S01E001.mkv" … so
 # TinyMediaManager's AniDB scraper in absolute order can match them. Only on the owner's press of Rename after
 # seeing every old and new name; each video's own side files (same name: .nfo, .srt, -thumb.jpg…) move with
 # it; nothing is deleted or moved to another folder; Undo puts every old name back.
@@ -389,19 +389,38 @@ def safe_show_name(title: str) -> str:
     return re.sub(r"\s+", " ", t) or "Episode"
 
 
-def rename_plan(files: list[EpisodeFile], numbers: dict[Path, int | None], show_title: str) -> list[tuple[Path, Path]]:
+# Owner, 26 Dec: TinyMediaManager read "Show - 001" as season 0 episode 01 and "Show - 101" as season 1 episode
+# 01, so the name style is a pick, with season-1 numbering (S01E001, which it and this app read as absolute) first.
+RENAME_SCHEMES = ("sxe", "e", "plain")
+RENAME_LABELS = {
+    "sxe": "Show - S01E001  (TinyMediaManager / Kodi, absolute order)",
+    "e": "Show - E001",
+    "plain": "Show - 001  (some tools read 101 as season 1 episode 1)",
+}
+
+
+def rename_stem(show: str, n: int, width: int, scheme: str = "sxe") -> str:
+    if scheme == "plain":
+        return f"{show} - {n:0{max(3, width)}d}"
+    if scheme == "e":
+        return f"{show} - E{n:0{max(2, width)}d}"
+    return f"{show} - S01E{n:0{max(2, width)}d}"
+
+
+def rename_plan(files: list[EpisodeFile], numbers: dict[Path, int | None], show_title: str,
+                scheme: str = "sxe") -> list[tuple[Path, Path]]:
     """(old, new) for every numbered, non-special video whose name isn't already right, plus its side files.
-    Numbers used twice are left out. Same folder only."""
+    Numbers used twice are left out. Same folder only. scheme: one of RENAME_SCHEMES."""
     dups = duplicates(numbers)
     nums = [n for f in files if (n := numbers.get(f.path)) is not None and not f.special and n not in dups]
-    width = max(3, len(str(max(nums)))) if nums else 3
+    width = len(str(max(nums))) if nums else 1
     show = safe_show_name(show_title)
     out: list[tuple[Path, Path]] = []
     for f in files:
         n = numbers.get(f.path)
         if n is None or f.special or n in dups:
             continue
-        new_stem = f"{show} - {n:0{width}d}"
+        new_stem = rename_stem(show, n, width, scheme)
         old_stem = f.path.stem
         if old_stem == new_stem:
             continue

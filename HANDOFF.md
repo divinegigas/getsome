@@ -740,7 +740,9 @@ this recovers the order after a bad rename), or (c) folder order by name; "first
 can be typed over; a number used twice turns red and those rows aren't written. Specials (S00, OVA…) stay unticked.
 "Rename videos…" (owner, 26 Dec: TVmaze had only part of Black Clover and the MyAnimeList lookup timed out on his
 PC, so he wanted plain "Show - 001" names for TinyMediaManager's AniDB scraper in absolute order): renames each
-numbered video, and its side files with the same name (.nfo, .srt, -thumb.jpg…), to "<Show> - 001" in the folder it
+numbered video, and its side files with the same name (.nfo, .srt, -thumb.jpg…), to "<Show> - S01E001" (default;
+TinyMediaManager read plain "001" as season 0 episode 01 and "101" as S01E01) or the picked style (E001, plain 001;
+two digits under 100 episodes) in the folder it
 is in, after a list of every old and new name and a press of Rename; refuses if a new name is taken; the names are
 saved first (nfo_maker/renames/) and "Undo a rename…" puts them back. Red and blank numbers and specials are skipped.
 "Look it up as" starts as the tvshow.nfo title or the folder name without "(Year)"; "Search for the show…" asks

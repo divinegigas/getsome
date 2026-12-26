@@ -175,7 +175,7 @@ class NfoMakerDialog(QDialog):
         undo_b.clicked.connect(self._undo)
         row.addWidget(undo_b)
         ren_b = button("Rename videos…")
-        ren_b.setToolTip("Rename the videos to “Show - 001” … by their numbers here, for TinyMediaManager's "
+        ren_b.setToolTip("Rename the videos to “Show - S01E001” … (or another style) by their numbers here, for TinyMediaManager's "
                          "absolute order. Shows every old and new name first; Undo puts them back.")
         ren_b.clicked.connect(self._rename)
         row.addWidget(ren_b)
@@ -530,29 +530,31 @@ class NfoMakerDialog(QDialog):
         if not self.folder:
             return
         show_title = self.name.text().strip() or nfo_maker.show_name(self.folder)
-        plan = nfo_maker.rename_plan(self.files, self.numbers, show_title)
-        if not plan:
+        scheme = getattr(self, "_rename_scheme", "sxe")
+        if not any(nfo_maker.rename_plan(self.files, self.numbers, show_title, sc) for sc in nfo_maker.RENAME_SCHEMES):
             QMessageBox.information(self, "Rename videos", "Nothing to rename: every numbered video already has "
                                     "its straight-through name (videos with no number or a red number are skipped).")
             return
-        problems = nfo_maker.rename_problems(plan)
         dlg = QDialog(self)
         dlg.setWindowTitle("Rename videos")
-        dlg.resize(820, 520)
+        dlg.resize(820, 540)
         lay = QVBoxLayout(dlg)
-        vids = sum(1 for o, _n in plan if o.suffix.lower() in nfo_maker.media_index.VIDEO_EXTS)
-        lay.addWidget(hint(f"{vids} videos and {len(plan) - vids} side files (info, subtitles, pictures with the "
-                           f"same name) get new names in the folders they're in now. Nothing is moved, changed or "
-                           f"deleted, and “Undo a rename…” puts the old names back."))
+        pick = QHBoxLayout()
+        pick.addWidget(QLabel("Name style"))
+        style = QComboBox()
+        for sc in nfo_maker.RENAME_SCHEMES:
+            style.addItem(nfo_maker.RENAME_LABELS[sc], sc)
+        style.setCurrentIndex(nfo_maker.RENAME_SCHEMES.index(scheme) if scheme in nfo_maker.RENAME_SCHEMES else 0)
+        pick.addWidget(style, 1)
+        lay.addLayout(pick)
+        about = hint("")
+        lay.addWidget(about)
         lst = QListWidget()
-        for o, n in plan:
-            lst.addItem(f"{Path(o).relative_to(self.folder)}   →   {Path(n).name}")
         lay.addWidget(lst, 1)
-        if problems:
-            lay.addWidget(hint("Can't rename yet:\n" + "\n".join(f"• {p}" for p in problems[:8])))
+        trouble = hint("")
+        lay.addWidget(trouble)
         row = QHBoxLayout()
         go = button("Rename", "primary")
-        go.setEnabled(not problems)
         go.clicked.connect(dlg.accept)
         cancel = button("Cancel")
         cancel.clicked.connect(dlg.reject)
@@ -560,9 +562,30 @@ class NfoMakerDialog(QDialog):
         row.addWidget(go)
         row.addWidget(cancel)
         lay.addLayout(row)
-        if dlg.exec() != QDialog.Accepted:
+        state = {"plan": []}
+
+        def fill() -> None:
+            plan = nfo_maker.rename_plan(self.files, self.numbers, show_title, style.currentData())
+            state["plan"] = plan
+            problems = nfo_maker.rename_problems(plan)
+            vids = sum(1 for o, _n in plan if o.suffix.lower() in nfo_maker.media_index.VIDEO_EXTS)
+            about.setText(f"{vids} videos and {len(plan) - vids} side files (info, subtitles, pictures with the "
+                          f"same name) get new names in the folders they're in now. Nothing is moved, changed or "
+                          f"deleted, and “Undo a rename…” puts the old names back.")
+            lst.clear()
+            for o, n in plan:
+                lst.addItem(f"{Path(o).relative_to(self.folder)}   →   {Path(n).name}")
+            trouble.setText(("Can't rename yet:\n" + "\n".join(f"• {p}" for p in problems[:8])) if problems
+                            else ("" if plan else "Nothing to rename in this style: the names already match it."))
+            trouble.setVisible(bool(problems) or not plan)
+            go.setEnabled(bool(plan) and not problems)
+
+        style.currentIndexChanged.connect(lambda _i: fill())
+        fill()
+        if dlg.exec() != QDialog.Accepted or not state["plan"]:
             return
-        res = nfo_maker.rename(self.folder, plan)
+        self._rename_scheme = style.currentData()
+        res = nfo_maker.rename(self.folder, state["plan"])
         msg = f"Renamed {res['renamed']} file{'s' if res['renamed'] != 1 else ''}."
         if res["errors"]:
             msg += f"\n\n{len(res['errors'])} couldn't be renamed:\n" + "\n".join(

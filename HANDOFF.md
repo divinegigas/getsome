@@ -30,6 +30,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | Commercials for long waits (21 Dec) | ✅ **confirmed by the owner (21 Dec) on the head PC and the cable box** (v2026.12.21.3; a box needs the update too) · the guide preview showing them is 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
+| Box keeps the episode going (28 Dec) | 🔨 built, waiting on the owner's test: after 5 minutes on one programme a cable box quietly copies the rest of that episode (and its commercials) to its own drive at about 3x playback speed, so a head PC that reboots, rebuilds or drops off the Wi-Fi no longer cuts the show off; the box takes the head-end's line-up again after the episode; see "Box keeps the episode going" |
 | Episode info maker (25 Dec) | 🔨 built, waiting on the owner's test: Settings → TV library → "Episode info maker…" writes episode .nfo files for shows numbered straight through (anime), with an ask-first episode-list lookup and Undo; see "Episode info maker" |
 | Play counts kept through a Build (22 Dec) | 🔨 built, waiting on the owner's test: shuffled films and episodes carry on with their "fewest plays first" rotation after a Build instead of starting over, and films new to a channel come first; see "Play counts kept through a Build" |
 | Schedule tabs (21 Dec) | 🔨 built, waiting on the owner's test: the setup window has Current / Future / Last tabs; Future is a whole second schedule (make, edit, build) that Export puts on the air at once, the old one kept on Last to restore; special channels listed with their settings; On Demand and the live channels belong to the schedule and go to the cable boxes; see "Schedule tabs" |
@@ -722,6 +723,47 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## Box keeps the episode going (28 Dec, owner's request)
+
+Owner: "on a cable box I'm watching [a show]. The host PC reboots or rebuilds. The cable box should finish the
+episode". Before, the box streamed every file and mpv read about 30 s ahead, so the show died half a minute after
+the head-end went away. Agreed with the owner: start only after 5 minutes of continuous watching (channel surfing
+copies nothing), copy at about 3x the episode's bitrate so the head PC's Wi-Fi isn't flooded, keep it on the
+box's drive, delete it when the episode ends, after the episode the head-end decides again (its new line-up, or
+the usual no-signal screen while it's still away).
+
+- `getsome/carryover.py` (no Qt): `Carryover.watch(channel, seg)` is called by TV mode's watchdog every 5 s
+  (`TVWindow._carry_watch`, cable box only). The clock runs while the same episode file is on the same channel;
+  the episode's own commercial breaks don't reset it, another channel or another programme does. After
+  `WATCH_AFTER` (300 s) a background thread: (1) saves the schedule from now to the end of the episode's last
+  part (`segment_at` walked segment by segment, trailing bumpers after the last part dropped); (2) copies the
+  episode's file over `/f/` with HTTP Range (resumes after a break, retries every 10 s), throttled to `SPEED` (3x)
+  the bitrate (size / the file length from the schedule), faster up to `MAX_SPEED` (6x) only when 3x wouldn't
+  finish 2 minutes before the episode ends; (3) copies the commercials in that stretch (under 200 MB each) at the
+  same speed. Needs 1 GB spare on the box's drive (`SPARE`), else copies nothing. Files in
+  `data_dir()/cablebox_cache/carryover/`, named per copy (two episodes can share a commercial).
+- Once the episode's file is copied the copy is "ready": `cablebox.media()` opens the local file instead of the
+  stream, and the box's `fs42.segment_at` answers from the saved schedule until the episode ends, **whatever the
+  head-end says** (a rebuild may already have changed its schedule: the owner wants the episode finished). Its
+  `programme_at` / `now_and_next` fall back to the saved programme so the banner still shows the title. After the
+  episode everything asks the head-end as before. While a ready copy exists, a head-end call that fails isn't
+  tried again for 15 s (`cablebox.DOWN_FOR`), so commercial cards etc. don't each hold the picture for the 6 s
+  timeout.
+- Switching mid-file (`TVWindow._carry_switch`): tried with libmpv 0.37 and a test file, a head-end that goes
+  away looks to mpv like the file ending early: the read-ahead stops short of the file's length
+  (`demuxer-cache-state` eof with cache-end < duration), then mpv sits at end of file (keep-open) with no error.
+  The watchdog spots that (or paused-for-cache / eof-reached) and reloads, which plays the local copy at the
+  scheduled position, usually while the ~30 s already read is still playing. A stream error (end-file "error")
+  reloads too, once a minute at most. Commercials that weren't copied show static while the head-end is away.
+- Clean-up: a copy is deleted `GRACE` (2 min) after its episode ends; an unfinished copy is dropped when the
+  viewer moves on; at most 2 finished copies; the folder is emptied when TV mode starts (left from a crash) and
+  closes (`cablebox.finish()`).
+- Tests: `tests/test_carryover.py` (a fake head-end serving the schedule and Range files: 5-minute rule,
+  surfing, commercial breaks, copy + resume, throttle maths, clean-up, a box finishing the episode with the
+  head-end down and asking it again after; the TV switch with a fake player, needs PySide6 + libmpv).
+- Not tried: a real head-end and box over Wi-Fi, a real reboot, a head PC that vanishes without closing the
+  connection (mpv's 10 s network timeout should end the read the same way), the GL TV window itself.
 
 ## Episode info maker (25 Dec, owner's request)
 Owner: TinyMediaManager split an anime ripped in absolute order (1 to N) into the guide's seasons, renamed part of

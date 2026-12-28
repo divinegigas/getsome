@@ -8,6 +8,8 @@ programme_at/programmes/now_and_next, ads.card_for/promo_for/on_this_day/episode
 artwork.for_programme, model.load for restricted channels) to the head-end. media(path) turns a
 head-end path into a URL for mpv; fetch(path) downloads a small file (artwork) into a cache.
 Generated media this computer makes itself (bars, static, guide music, beds) stays local.
+carry (carryover.py): after 5 minutes on one programme the box copies the rest of that episode here, and
+media() / segment_at play it from this drive until it ends, so a head-end that drops out doesn't cut it off.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ _log = logging.getLogger("getsome.cablebox")
 _conf: dict | None = None
 _info: dict = {}
 _reached = False          # the head-end has answered "info" at least once since TV mode started
+carry = None              # carryover.Carryover while TV mode runs on a cable box
 STARTUP_WAIT = 20         # seconds TV mode keeps asking a slow head-end before starting without it
 
 
@@ -77,8 +80,23 @@ def _post(url: str, body: dict, token: str | None = None, timeout: float = 6.0) 
         raise Unreachable(str(e)) from e
 
 
+_down_until = 0.0
+DOWN_FOR = 15             # seconds: while an episode plays from this box's copy, a head-end that didn't
+                          # answer isn't asked again for this long (each try could hold the picture 6 s)
+
+
 def call(fn: str, *args, timeout: float = 6.0):
-    res = _post(base() + "/api/call", {"fn": fn, "args": list(args)}, _conf["token"], timeout)
+    global _down_until
+    carrying = carry is not None and carry.any_ready()
+    if carrying and time.monotonic() < _down_until:
+        raise Unreachable("head-end not answering (asking again shortly)")
+    try:
+        res = _post(base() + "/api/call", {"fn": fn, "args": list(args)}, _conf["token"], timeout)
+    except Unreachable:
+        if carrying:
+            _down_until = time.monotonic() + DOWN_FOR
+        raise
+    _down_until = 0.0
     if "error" in res:
         raise Unreachable(res["error"])
     return res["result"]
@@ -160,12 +178,38 @@ def _local_runtime() -> str:
 
 
 def media(path: str) -> str:
-    """What mpv should open: generated media made here stays local, everything else streams."""
+    """What mpv should open: generated media made here stays local, an episode copied to this box (carry)
+    plays from its copy, everything else streams."""
     if not active() or not path or "://" in path:
         return path
-    if path.startswith(_local_runtime()) and os.path.exists(path):
+    if _made_here(path):
         return path
+    if carry is not None:
+        local = carry.local(path)
+        if local:
+            return local
+    return stream_url(path)
+
+
+def stream_url(path: str) -> str:
+    """The head-end's URL for one of its files (always the stream, never a local copy)."""
     return f"{base()}/f/{_conf['token']}/{quote(path, safe='')}"
+
+
+def _made_here(path: str) -> bool:
+    return path.startswith(_local_runtime()) and os.path.exists(path)
+
+
+def watch(channel: str | None, seg) -> None:
+    """TV mode, every few seconds: what's on screen (see carryover.Carryover.watch)."""
+    if carry is not None:
+        carry.watch(channel, seg)
+
+
+def finish() -> None:
+    """TV mode is closing: stop copying, delete the copies."""
+    if carry is not None:
+        carry.finish()
 
 
 def _cache_dir() -> Path:
@@ -178,7 +222,7 @@ def fetch(path: str) -> str:
     """A small head-end file (artwork) as a local file; "" if it can't be had."""
     if not active() or not path:
         return path
-    if path.startswith(_local_runtime()) and os.path.exists(path):
+    if _made_here(path):
         return path
     ext = os.path.splitext(path)[1][:6]
     local = _cache_dir() / (hashlib.sha1(path.encode()).hexdigest() + ext)
@@ -204,7 +248,7 @@ def _d(x):
 
 def install() -> bool:
     """Called before TV mode starts. Returns True when this computer is a cable box."""
-    global _conf, _info
+    global _conf, _info, carry
     conf = config()
     if not conf:
         return False
@@ -222,7 +266,7 @@ def install() -> bool:
         p._ep = d.get("ep") or ["", ""]
         return p
 
-    def segment_at(name, when):
+    def remote_segment_at(name, when):
         try:
             d = call("segment_at", name, when.isoformat())
         except Unreachable as e:
@@ -231,6 +275,33 @@ def install() -> bool:
             raise fs42.NoSignal(d["nosignal"])
         return fs42.Segment(d["path"], d["file_pos"], d["file_end"], _d(d["starts_at"]), _d(d["ends_at"]),
                             d["skip"], d["title"], d["content_type"], d["media_type"], d["is_stream"])
+
+    def segment_at(name, when):
+        # an episode copied to this box plays out from its saved schedule, whatever the head-end says (it may
+        # be rebooting, rebuilding or off the Wi-Fi); after the episode the head-end decides again
+        seg = carry.segment(name, when) if carry is not None else None
+        return seg if seg is not None else remote_segment_at(name, when)
+
+    def remote_programme_at(name, when):
+        return prog(call("programme_at", name, when.isoformat()))
+
+    def programme_at(name, when):
+        try:
+            return remote_programme_at(name, when)
+        except Unreachable as e:
+            p = carry.programme(name, when) if carry is not None else None
+            if p is None:
+                _log.warning("head-end unreachable: %s", e)
+            return p
+
+    def now_and_next(name, when):
+        try:
+            return tuple(prog(p) for p in call("now_and_next", name, when.isoformat()))
+        except Unreachable as e:
+            p = carry.programme(name, when) if carry is not None else None
+            if p is None:
+                _log.warning("head-end unreachable: %s", e)
+            return (p, None)
 
     def safe(fn, default):
         def wrapped(*a, **k):
@@ -263,11 +334,10 @@ def install() -> bool:
         fs42.Channel(c["number"], c["name"], c["network_type"], c["hidden"]) for c in _info.get("channels", [])
         if include_hidden or not c["hidden"]]
     fs42.segment_at = segment_at
-    fs42.programme_at = safe(lambda name, when: prog(call("programme_at", name, when.isoformat())), None)
+    fs42.programme_at = programme_at
     fs42.programmes = safe(lambda name, start, end, limit=40: [
         prog(p) for p in call("programmes", name, start.isoformat(), end.isoformat(), limit)], list)
-    fs42.now_and_next = safe(lambda name, when: tuple(prog(p) for p in call("now_and_next", name, when.isoformat())),
-                             (None, None))
+    fs42.now_and_next = now_and_next
     ads.card_for = safe(lambda path: call("card_for", path), dict)
     ads.promo_for = safe(lambda path: call("promo_for", path), dict)
     ads.on_this_day = safe(lambda path, when=None: tuple(call("on_this_day", path, when.isoformat() if when else None)),
@@ -337,6 +407,11 @@ def install() -> bool:
     model.load = lambda: [model.Channel(r["number"], r["name"], restricted=True, lock_mode=r["lock_mode"],
                                         free_from=r["free_from"], free_to=r["free_to"])
                           for r in _info.get("restricted", [])]
+    from .carryover import Carryover
+
+    carry = Carryover(_cache_dir() / "carryover", stream_url, remote_segment_at, remote_programme_at,
+                      is_remote=lambda p: bool(p) and "://" not in p and not _made_here(p))
+    carry.start()
     _log.info("cable box mode: watching %s (%s)", conf.get("name"), conf.get("host"))
     return True
 

@@ -112,6 +112,7 @@ getsome/steam_shortcut.py  "Add to Steam" (shortcuts.vdf, binary VDF) + startup 
 getsome/headend.py       share channels on the home network (HTTP 4242 + UDP 4243 discovery, pairing, Range files)
 getsome/wifi.py          head-end Wi-Fi power saving: detect + "Keep Wi-Fi awake" (nmcli)
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
+getsome/carryover.py     cable box: after 5 min on a programme, copy the rest of the episode here and finish it if the head-end drops out
 getsome/newsfeed.py      news channels' online helper (own process): feeds, yt-dlp/deno, ffmpeg -> pipe; TV side tv/newschannel.py
 getsome/retrodeck.py     channel 98: RetroDECK (Flatpak) install / launch / its games folder; TV side tv/retrochannel.py
 getsome/steamapp.py      channel 97: Steam (installed app, or an old Flatpak): Big Picture, is-it-open, shutdown, install, remove the Flatpak; TV side tv/steamchannel.py

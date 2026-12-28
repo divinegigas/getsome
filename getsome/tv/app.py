@@ -1289,6 +1289,10 @@ class TVWindow(QMainWindow):
     def _watchdog(self):
         """Self-heal: if playback stalls or drifts badly from the schedule, reload."""
         seg = self.seg
+        if self.cable_box:
+            self._carry_watch(seg)
+            if self._carry_switch("stalled"):
+                return
         if (self.tuning or seg is None or seg.is_stream or seg.media_type == "image"
                 or self.state.intermission is not None or self.state.guide):
             self._stalls = 0
@@ -1306,6 +1310,54 @@ class TVWindow(QMainWindow):
         else:
             self._stalls = 0
 
+    def _carry_watch(self, seg) -> None:
+        """Cable box: tell carryover.py what's on screen (after 5 minutes on one programme it copies the rest of
+        the episode to this box, so a head-end that drops out doesn't cut it off)."""
+        from .. import cablebox
+
+        on_schedule = (seg is not None and self.channels and not self.state.guide and not self.vod.mode
+                       and not self._audio_svc() and not self.news.active)
+        try:
+            cablebox.watch(self.channels[self.index].name if on_schedule else None, seg if on_schedule else None)
+        except Exception as e:                 # never let it disturb TV mode
+            _log.debug("carry-over watch: %s", e)
+
+    def _carry_switch(self, why: str) -> bool:
+        """Cable box: the stream of the file on screen broke (error) or stopped short (stalled), and that file
+        is copied here: reload now, which plays the local copy at the right place. True if it did.
+        A head-end that goes away mid-file looks to mpv like the file ending early (tried 28 Dec with libmpv
+        0.37): the read-ahead stops short of the file's length and, once played out, mpv sits at "end of file"
+        (keep-open) without an error. Caught here every 5 s by the watchdog, usually while the ~30 s already
+        read ahead is still playing, so the picture never freezes."""
+        from .. import cablebox
+
+        seg = self.seg
+        if (seg is None or self.tuning or self._closing or cablebox.carry is None
+                or not cablebox.carry.local(seg.path)):
+            return False
+        if why == "stalled":
+            if (seg.ends_at - dt.datetime.now()).total_seconds() < 3:
+                return False                    # the part is ending anyway (and reaches its own end)
+            try:
+                if "://" not in str(self.video.player.path or ""):
+                    return False                # already the local copy (or something made here)
+                pl = self.video.player
+                cs = pl.demuxer_cache_state or {}
+                cut_short = bool(cs.get("eof")) and float(cs.get("cache-end") or 0) < float(pl.duration or 0) - 2
+                if not (pl.paused_for_cache or pl.eof_reached or cut_short):
+                    return False
+            except Exception:
+                return False
+        else:                                   # an error: at most one reload a minute (the copy itself won't loop)
+            now = time.monotonic()
+            if now - getattr(self, "_carry_switched", -1e9) < 60:
+                return False
+            self._carry_switched = now
+        _log.info("stream from the head-end %s: carrying on from this box's copy", why)
+        self._stalls = 0
+        self._load_now(self.token)
+        return True
+
     def _on_ended(self, reason: str):
         if self.news.active:
             return                          # the helper's own status says what happened
@@ -1319,6 +1371,8 @@ class TVWindow(QMainWindow):
             return
         if (reason == "error" and not self._closing and not self.state.guide
                 and self.state.intermission is None):
+            if self.cable_box and self._carry_switch("broke off"):
+                return
             _log.warning("playback error on channel %s", self.channels[self.index].number if self.channels else "?")
             # stay on static until the schedule moves on
             self.state.static_level = 0.8
@@ -2041,6 +2095,10 @@ class TVWindow(QMainWindow):
         self.seg_timer.stop()
         self.hiss.shutdown()
         self.video.shutdown()
+        if self.cable_box:
+            from .. import cablebox
+
+            cablebox.finish()                   # stop copying; the episode copies are deleted
         super().closeEvent(ev)
 
 

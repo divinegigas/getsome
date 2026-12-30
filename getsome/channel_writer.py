@@ -475,11 +475,11 @@ def write_conf(ch: model.Channel, on_line=None, alt_starts: dict | None = None) 
         old = fill.read_manifest(ads_dir(ch))
         pool = ads.link_pool(slug(ch.name), ch.number, [(t, s.folder, s.title) for s, t in p.shows], ch.ad_folder,
                              films, _products())
-        if not has_ads(ch):
-            # timed channel without breaks: commercials fill waits of over a minute (fill.py)
-            fill.write_manifest(pool, old)
+        # the pool's clips and lengths: TV mode fills every wait longer than the 10 s countdown from it
+        # (fill.py), on channels with breaks too (FS42 leaves their spare seconds to a slate)
+        fill.write_manifest(pool, old)
         if on_line:
-            on_line(("  commercials for long waits: " if not has_ads(ch) else "  commercials: ")
+            on_line(("  commercials for waits: " if not has_ads(ch) else "  commercials: ")
                     + f"show promos, trivia and lineup cards, {_products()} product ads"
                     + (", plus your own folder" if ch.ad_folder else ""))
     else:

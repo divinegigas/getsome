@@ -30,6 +30,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | Commercials for long waits (21 Dec) | ✅ **confirmed by the owner (21 Dec) on the head PC and the cable box** (v2026.12.21.3; a box needs the update too) · the guide preview showing them is 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
+| Countdowns never over 10 s (30 Dec) | 🔨 built, waiting on the owner's test: every channel (with or without commercial breaks, timed or back to back) plays commercials over any wait longer than 10 s, so the countdown screen shows for 2 to 10 seconds at most; a box needs the update too; see "Countdowns never over 10 seconds" |
 | Box keeps the episode going (28 Dec) | 🔨 built, waiting on the owner's test: after 5 minutes on one programme a cable box quietly copies the rest of that episode (and its commercials) to its own drive at about 3x playback speed, so a head PC that reboots, rebuilds or drops off the Wi-Fi no longer cuts the show off; the box takes the head-end's line-up again after the episode; see "Box keeps the episode going" |
 | Episode info maker (25 Dec) | 🔨 built, waiting on the owner's test: Settings → TV library → "Episode info maker…" writes episode .nfo files for shows numbered straight through (anime), with an ask-first episode-list lookup and Undo; see "Episode info maker" |
 | Play counts kept through a Build (22 Dec) | 🔨 built, waiting on the owner's test: shuffled films and episodes carry on with their "fewest plays first" rotation after a Build instead of starting over, and films new to a channel come first; see "Play counts kept through a Build" |
@@ -50,7 +51,8 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 - **Switch shows** every episode, or every 1–6 h (rotation between in-order shows and the shuffle pool).
   Also per time block.
 - **Start times**: back to back / on the half hour / on the hour. Timed channels fill the gap with a live intermission screen
-  (with commercials and a corner countdown when the wait is over 65 s and the channel has no breaks: see "Commercials for long waits").
+  (with commercials and a corner countdown when the wait is over 10 s, on every channel since 30 Dec: see "Commercials for long waits"
+  and "Countdowns never over 10 seconds").
 - **Up-next bumpers** checkbox (back-to-back channels only).
 - Show picker: search, genre filter (from `tvshow.nfo`), tick/untick all shown, "Add any folder…". If that folder holds several shows, it offers to add them separately.
 - Movie picker: search, genre and decade filters, tick all shown, add any folder (no NFO needed).
@@ -188,7 +190,8 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
     file needs at least 2 usable chapter boundaries (and enough ad time) for a mid-show break.
   * Room for ads: FS42 only makes ad time by rounding a show up to the schedule increment, so a
     back-to-back channel with commercials uses increment 5 (shows start on 5-minute marks; ~2–6 min
-    of ads each). Timed channels fill their gap with ads, leftovers fall to the intermission/BRB slate.
+    of ads each). Timed channels fill their gap with ads, leftovers fall to the intermission/BRB slate
+    (since 30 Dec TV mode lays commercials over any such slate longer than 10 s: "Countdowns never over 10 seconds").
 - **Intermissions come in five looks**, picked per gap (`tv/intermissions.py`): sunset (original),
   film leader, movie-palace marquee, hyperspace, and a teletext-style text page listing the next few
   programmes. The wording switches between films and TV episodes.
@@ -723,6 +726,40 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## Countdowns never over 10 seconds (30 Dec, owner's request)
+Owner: "chanels with commercials can still end up with a 3 or 4 min countdown at the end of a briadcast. Can we fix
+that so our countdowns never exceed 10 seconds. In any setup and bring the commercial channels inline with how the
+other channels work".
+
+**What changed** (`fill.py`, `tv/app.py`, `channel_writer.write_conf`):
+- **Every channel fills its waits**, not only timed channels without breaks. TV mode lays commercials over FS42's
+  slate whenever it is longer than `fill.TAIL` (10 s): `intermission.png` (timed channels) and `brb.png` (back-to-back
+  channels with breaks), `fill.is_slate`. Channels with breaks use their breaks' own pool (`fs42/ads/<slug>/`);
+  `write_conf` now writes `fill.json` there too. Until such a channel is rebuilt it uses the stand-in pool
+  (generated product ads + channel IDs from `runtime/ads`), like fill channels built before 21 Dec
+  (`fill.fills` / `_is_fill_channel`). No version bump, so nothing is marked "needs build".
+- **Waits of 10.x s to 65 s** were intermission only (owner's 65 s from 21 Dec); now `MIN_WAIT = TAIL`, so they get
+  commercials too and only waits of 10 s or less are all countdown.
+- **The countdown is 2–10 s** (`MIN_TAIL`..`TAIL`): after the greedy fill, `plan` closes the space left before the
+  countdown with the shortest clip that ends inside the countdown's seconds; if only the clip just played fits, a
+  channel ID (or a one-clip pool) may play again; if every clip is long (an own-commercials-only pool), the shortest
+  one is cut off a few seconds into the countdown (the slot's `seconds` is the cut length, the segment ends there).
+- **No pool yet** (a box whose head-end was busy, away or older): the empty answer is kept 15 s, not 2 min
+  (`FILL_RETRY`), the empty plan is not cached, and a slate shown without commercials asks again every 15 s
+  (`fill_retry` timer, `_retry_fill` / `_fill_retry_tick`): once a pool comes back the rest of the wait is commercials.
+- The corner countdown ("NEXT Title IN 3:42") and the banner's "Previews" now also show during filled waits on
+  channels with breaks; the guide preview fills brb slates too.
+
+**Why commercial channels could show long countdowns:** their waits were left entirely to FS42 (fill.py skipped
+them). FS42 fills a break with commercials shorter than what's left and gives the rest to the slate; in test builds
+here (half-hour, hour and back-to-back channels with breaks, act breaks, chapters, own commercial folders) every
+leftover was under 10 s, so the owner's 3-4 minutes came from a case not reproduced here (an older build, an older
+pool, a box). Whatever the cause, the slate is now covered on the TV side.
+
+**Not tested here:** the owner's real channels and box; a real head-end/box pair. TV mode was run here
+(Xvfb, libmpv) on a test timed channel and played commercials over a 165 s wait. Tests: `tests/test_fill.py`
+(random waits and pools, a long-clips-only pool, one-clip pools, slates, the build writing fill.json).
 
 ## Box keeps the episode going (28 Dec, owner's request)
 

@@ -28,7 +28,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMainWindow
 
-from .. import assets_gen, fs42, paths, settings
+from .. import assets_gen, fill, fs42, paths, settings
 from .guide import GuideData, GuideRenderer
 from .hiss import Hiss
 from .keys import KeyMap
@@ -63,6 +63,7 @@ STEAM_TYPE = "getsome_steam"         # 97: opens Steam in Big Picture (tv/steamc
 NEWS_TYPE = "getsome_news"            # 74-76: live news from the internet (tv/newschannel.py, getsome/newsfeed.py)
 BUILTIN_TYPES = (GUIDE_TYPE, ONDEMAND_TYPE, MUSIC_TYPE, BOOK_TYPE, VTUBE_TYPE, RETRO_TYPE, STEAM_TYPE, NEWS_TYPE)
 CARDS_BEFORE = 180      # seconds: long gaps before a film show film cards until this much is left
+FILL_RETRY = 15         # seconds: a wait shown without commercials looks for them again this often
 
 
 from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
@@ -197,6 +198,7 @@ class TVWindow(QMainWindow):
         self.renderer.guide.hidden = self._locked_numbers
 
         self.seg_timer = QTimer(self, singleShot=True, timeout=self._segment_finished)
+        self.fill_retry = QTimer(self, singleShot=True, timeout=self._fill_retry_tick)
         # coarse timers may fire up to 5% late (~1 s per minute); segments need to be on the dot
         self.seg_timer.setTimerType(Qt.PreciseTimer)
         self.digit_timer = QTimer(self, singleShot=True, timeout=self._commit_digits)
@@ -359,6 +361,7 @@ class TVWindow(QMainWindow):
             return
         ch = self.channels[self.index]
         self.seg_timer.stop()
+        self.fill_retry.stop()
         self.corrected = False
         self.state.bumper = None
         self.state.intermission = None
@@ -447,12 +450,13 @@ class TVWindow(QMainWindow):
             self.seg_timer.start(max(50, int((seg.ends_at - dt.datetime.now()).total_seconds() * 1000)))
             return
 
-        if seg.path.endswith("intermission.png"):
-            seg = self._fill_segment(ch, seg, when)     # a long wait: commercials (fill.py)
+        if fill.is_slate(seg.path):
+            seg = self._fill_segment(ch, seg, when)     # a wait over 10 s: commercials (fill.py)
         self.seg = seg
         self._setup_bumper(ch, seg)
         if seg.path.endswith("intermission.png"):
             self._intermission(ch, seg, token)
+            self._retry_fill(seg)
             return
         self.state.intermission = None
         self._apply_volume()                  # commercials quieter, before their first sound
@@ -467,7 +471,28 @@ class TVWindow(QMainWindow):
         self.seg_timer.start(max(50, int(remaining * 1000)))
         if is_image:
             self._finish_tuning(token)
+            self._retry_fill(seg)
         _log.info("ch %s: %s @ %.1fs (%s)", ch.number, seg.path.rsplit("/", 1)[-1], seg.position_at(when), seg.title)
+
+    def _retry_fill(self, seg) -> None:
+        """A slate longer than the 10 s countdown with no commercials over it means the pool couldn't be
+        read just now (a box whose head-end was busy or away): look again in a few seconds rather than
+        leave a long countdown on screen (owner, 30 Dec: countdowns never over 10 s)."""
+        self.fill_retry.stop()
+        if not fill.is_slate(seg.path) or self.state.countdown is not None:
+            return
+        left = (seg.ends_at - dt.datetime.now()).total_seconds()
+        if left > fill.TAIL + FILL_RETRY:
+            self.fill_retry.start(int(FILL_RETRY * 1000))
+
+    def _fill_retry_tick(self) -> None:
+        seg, ch = self.seg, self.channels[self.index]
+        if seg is None or not fill.is_slate(seg.path) or self.tuning:
+            return
+        if self._fill_clips(ch.name):
+            self._load_now(self.token)          # commercials for the rest of the wait
+        else:
+            self._retry_fill(seg)
 
     def _next_real(self, name: str, after: dt.datetime):
         nxt = fs42.programme_at(name, after + dt.timedelta(seconds=1))
@@ -557,7 +582,7 @@ class TVWindow(QMainWindow):
             self.video.stop_preview()
         else:
             fill_plan = None
-            if seg.path.endswith("intermission.png"):
+            if fill.is_slate(seg.path):
                 try:
                     seg, fill_plan = self._fill_lookup(ch, seg, when)
                 except Exception as e:
@@ -617,12 +642,12 @@ class TVWindow(QMainWindow):
             except Exception as e:
                 _log.debug("fill pool for %s: %s", name, e)
                 clips = []
-            self._fill_pools[name] = got = (now + (600 if clips else 120), clips)
+            self._fill_pools[name] = got = (now + (600 if clips else FILL_RETRY), clips)
         return got[1]
 
     def _fill_lookup(self, ch, seg, when: dt.datetime):
-        """On a timed channel without commercial breaks, a wait of over 65 s plays commercials; the last
-        seconds stay the intermission screen. Returns (segment, plan): the commercial on at `when` as a
+        """On every channel, a wait of over 10 s (FS42's intermission or be-right-back slate) plays
+        commercials; the last 2-10 seconds stay the slate's countdown. Returns (segment, plan): the commercial on at `when` as a
         segment, or the intermission's tail; plan is None when this wait has no commercials (and the
         segment is `seg` unchanged). Changes nothing on screen: TV mode and the guide preview share it."""
         from .. import fill
@@ -630,13 +655,14 @@ class TVWindow(QMainWindow):
         key = (ch.name, seg.starts_at, seg.ends_at)
         f = self._fills.get(key)
         if f is None:
-            slots = fill.plan(seg.starts_at, seg.ends_at, self._fill_clips(ch.name),
-                              int(seg.starts_at.timestamp()) + int(ch.number))
+            clips = self._fill_clips(ch.name)
+            slots = fill.plan(seg.starts_at, seg.ends_at, clips, int(seg.starts_at.timestamp()) + int(ch.number))
             nxt = self._next_real(ch.name, seg.ends_at) if slots else None
             f = {"slots": slots, "title": nxt.title if nxt is not None else "", "ends_at": seg.ends_at}
             now = dt.datetime.now()
             self._fills = {k: v for k, v in self._fills.items() if k[2] > now}
-            self._fills[key] = f
+            if clips:                       # no pool yet (head-end busy): ask again next time, don't keep it
+                self._fills[key] = f
         slots = f["slots"]
         if not slots:
             return seg, None
@@ -2093,6 +2119,7 @@ class TVWindow(QMainWindow):
         self.watchdog.stop()
         self.guide_data.stop()
         self.seg_timer.stop()
+        self.fill_retry.stop()
         self.hiss.shutdown()
         self.video.shutdown()
         if self.cable_box:

@@ -1,4 +1,4 @@
-"""Commercials for long waits on timed channels without breaks (getsome/fill.py). No Qt or FS42 needed.
+"""Commercials over waits on every channel, countdowns never over 10 s (getsome/fill.py). No Qt or FS42 needed.
 Run: python3 -m pytest tests"""
 
 from __future__ import annotations
@@ -37,23 +37,68 @@ def _gap(seconds):
 
 
 def test_short_wait_keeps_the_intermission():
-    assert fill.plan(*_gap(65), POOL, 1) == []          # 65 s or less: no commercials (owner's number)
-    assert fill.plan(*_gap(30), POOL, 1) == []
-    assert fill.plan(*_gap(66), POOL, 1) != []
+    assert fill.plan(*_gap(10), POOL, 1) == []          # 10 s or less: the countdown alone (owner, 30 Dec)
+    assert fill.plan(*_gap(4), POOL, 1) == []
+    assert fill.plan(*_gap(10.5), POOL, 1) != []
+    assert fill.plan(*_gap(30), POOL, 1) != []          # was intermission-only up to 65 s before 30 Dec
     assert fill.plan(*_gap(600), [], 1) == []           # no pool: nothing to play
 
 
-@pytest.mark.parametrize("wait", [66, 90, 187, 431, 1500, 3540])
-def test_plan_fills_the_wait_and_ends_on_time(wait):
-    start, end = _gap(wait)
-    slots = fill.plan(start, end, POOL, 42)
+def _check(slots, start, end, paths=("a", "b")):
     assert slots
     assert slots[0].start == start
     for a, b in zip(slots, slots[1:]):
         assert a.end == b.start                           # back to back
-        assert a.path != b.path                           # never the same clip twice in a row
+        # never twice in a row, except a channel ID (or a one-clip pool) closing the last seconds
+        assert a.path != b.path or len(set(paths)) == 1 or "/id_" in a.path
     tail = (end - slots[-1].end).total_seconds()
-    assert fill.TAIL <= tail < fill.TAIL + 2              # the countdown screen's last seconds, little dead air
+    assert fill.MIN_TAIL <= tail <= fill.TAIL             # the countdown: never over 10 s (owner, 30 Dec)
+    return tail
+
+
+@pytest.mark.parametrize("wait", [10.4, 11, 12.5, 14, 19, 25, 40, 66, 90, 187, 215, 240, 431, 1500, 3540])
+def test_plan_fills_the_wait_and_ends_on_time(wait):
+    start, end = _gap(wait)
+    for seed in range(40):
+        slots = fill.plan(start, end, POOL, seed)
+        _check(slots, start, end)
+        assert all(s.seconds in [c[1] for c in POOL] for s in slots)   # this pool never needs a clip cut short
+
+
+@pytest.mark.parametrize("wait", [11, 20, 45, 61, 95, 200, 239, 1234])
+def test_long_clips_only_the_last_one_is_cut_short(wait):
+    """An own-commercials-only pool (30 s and 60 s clips): the space before the countdown still closes."""
+    pool = [["/own/a.mp4", 30], ["/own/b.mp4", 60], ["/own/c.mp4", 45]]
+    start, end = _gap(wait)
+    for seed in range(20):
+        slots = fill.plan(start, end, pool, seed)
+        _check(slots, start, end)
+        assert all(s.seconds == dict(map(tuple, pool))[s.path] for s in slots[:-1])
+        assert slots[-1].seconds <= dict(map(tuple, pool))[slots[-1].path]
+
+
+def test_three_and_four_minute_waits_are_commercials_not_a_countdown():
+    """The owner's report (30 Dec): a 3-4 minute countdown at the end of a show on a channel with
+    commercials. Whatever the wait and the pool, at most the last 10 s are countdown."""
+    import random
+
+    rng = random.Random(1)
+    for _ in range(300):
+        wait = rng.uniform(10.01, 600)
+        pool = rng.sample(POOL + [["/own/x.mp4", 33.3], ["/own/y.mp4", 61.0]], rng.randint(1, 9))
+        start, end = _gap(wait)
+        fits = [p for p, secs in pool if secs <= wait]
+        _check(fill.plan(start, end, pool, rng.randint(0, 999)), start, end, fits if len(set(fits)) == 1 else ("a", "b"))
+
+
+def test_slates_and_which_channels_fill():
+    assert fill.is_slate("/d/fs42/runtime/intermission.png")
+    assert fill.is_slate("/d/fs42/runtime/brb.png")                     # back-to-back channels with breaks
+    assert not fill.is_slate("/d/fs42/ads/x/ad_01.mp4") and not fill.is_slate(None)
+    assert fill.fills(model.Channel(6, "A", start_mode=model.HOUR))
+    assert fill.fills(model.Channel(7, "B", commercials=True))         # back to back with breaks
+    assert fill.fills(model.Channel(8, "C", start_mode=model.HALF_HOUR, commercials=True))
+    assert not fill.fills(model.Channel(9, "D"))                       # back to back, no breaks: no waits
 
 
 def test_plan_is_the_same_every_time_and_varies_by_gap():
@@ -113,9 +158,38 @@ def test_built_before_this_update_uses_generated_ads(env):
 
     for name in ("ad_01.mp4", "id_1.mp4"):
         (ads.ads_dir() / name).write_bytes(b"x")
-    model.save([model.Channel(6, "Late Show", start_mode=model.HOUR, shows=[model.ShowRef("/s")])])
+    model.save([model.Channel(6, "Late Show", start_mode=model.HOUR, shows=[model.ShowRef("/s")]),
+                model.Channel(7, "Breaks", commercials=True, shows=[model.ShowRef("/s")]),
+                model.Channel(8, "Plain", shows=[model.ShowRef("/s")])])
     got = fill.pool("Late Show")
     assert sorted(Path(p).name for p, _s in got) == ["ad_01.mp4", "id_1.mp4"]
+    # a channel with commercial breaks built before 30 Dec has no fill.json yet: the same stand-in
+    assert sorted(Path(p).name for p, _s in fill.pool("Breaks")) == ["ad_01.mp4", "id_1.mp4"]
+    assert fill.pool("Plain") == []
+
+
+def test_channels_with_breaks_get_the_list_when_built(env, monkeypatch):
+    """write_conf writes fill.json for a channel with commercial breaks too, from its breaks' own pool."""
+    from getsome import ads, channel_writer as cw
+
+    pool_dir = ads.channel_dir(cw.slug("Breaks"))
+
+    def link_pool(slug, number, shows, own, films, products):
+        pool_dir.mkdir(parents=True, exist_ok=True)
+        clip = ads.ads_dir() / "ad_01.mp4"
+        clip.write_bytes(b"x")
+        if not (pool_dir / "ad_01.mp4").exists():
+            (pool_dir / "ad_01.mp4").symlink_to(clip)
+        return pool_dir
+
+    monkeypatch.setattr(ads, "link_pool", link_pool)
+    monkeypatch.setattr(cw, "_link_all", lambda *a, **k: None)
+    monkeypatch.setattr(cw, "make_conf", lambda ch, p=None: {"network_name": ch.name})
+    monkeypatch.setattr(cw, "plan", lambda ch: type("P", (), {"movie_sets": {}, "shows": []})())
+    ch = model.Channel(7, "Breaks", commercials=True, shows=[model.ShowRef("/s")])
+    cw.write_conf(ch)
+    names = [c["name"] for c in json.loads((pool_dir / "fill.json").read_text())["clips"]]
+    assert names == ["ad_01.mp4"]
 
 
 def test_fill_channels_need_one_build(env, monkeypatch):

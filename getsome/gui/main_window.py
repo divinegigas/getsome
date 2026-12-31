@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QProgressDialog, QSplitter, QStackedWidget, QTabBar, QVBoxLayout, QWidget,
 )
 
+from ..brand import restyle
 from .. import builder, channel_writer, model, paths, schedules
 from ..paths import CURRENT, FUTURE, LAST
 from ..tv import overlays
@@ -52,7 +53,7 @@ class MainWindow(QMainWindow):
         tag.addStretch(1)
         tag.addWidget(theme.ChromeLabel("CABLE  TV  SYSTEM", 16))
         sub = QLabel("CHANNEL SETUP")
-        sub.setStyleSheet(f"color: {theme.CYAN}; letter-spacing: 6px; font-size: 11px;")
+        sub.setStyleSheet(restyle(f"color: {theme.CYAN}; letter-spacing: 6px; font-size: 11px;"))
         tag.addWidget(sub)
         tag.addStretch(1)
         head.addLayout(tag)

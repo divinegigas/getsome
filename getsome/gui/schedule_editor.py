@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QFont, QPainter, QPen
-from ..brand import QColor
+from ..brand import QColor, restyle
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout,
@@ -636,7 +636,7 @@ class ScheduleDialog(QDialog):
             r = QHBoxLayout()
             sw = QLabel()
             sw.setFixedSize(16, 16)
-            sw.setStyleSheet(f"background: {color}; border: 1px solid #3a2a7a; border-radius: 3px;")
+            sw.setStyleSheet(restyle(f"background: {color}; border: 1px solid #3a2a7a; border-radius: 3px;"))
             r.addWidget(sw)
             lab = QLabel(text)
             lab.setObjectName("dim")

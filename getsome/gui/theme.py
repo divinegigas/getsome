@@ -110,7 +110,14 @@ def heading_font(px: int) -> QFont:
 class SynthBackground(QWidget):
     """Window backdrop: gradient sky, striped sun, scrolling-free neon grid, scanlines."""
 
+    _cache = None              # Code Rain / Deep Space: their backdrop, drawn once per window size
+
     def paintEvent(self, _ev):
+        from .. import brand
+
+        if brand.ACTIVE.motif in ("rain", "stars"):
+            self._paint_motif(brand.ACTIVE.motif)
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
@@ -168,6 +175,27 @@ class SynthBackground(QWidget):
         p.setPen(QPen(QColor(0, 0, 0, 40), 1))
         for yy in range(0, h, 3):
             p.drawLine(0, yy, w, yy)
+        p.end()
+
+    def _paint_motif(self, motif: str) -> None:
+        from ..tv import backdrops
+
+        w, h = self.width(), self.height()
+        img = self._cache
+        if img is None or img.width() != w or img.height() != h:
+            img = backdrops.image(motif, w, h, 0.8)
+            q = QPainter(img)
+            q.setRenderHint(QPainter.Antialiasing)
+            if motif == "stars":            # a ringed planet where the neon sun would be
+                r = min(w, h) * 0.16
+                backdrops.planet(q, w * 0.5, h * 0.64 - r * 0.2, r)
+            q.setPen(QPen(QColor(0, 0, 0, 40), 1))
+            for yy in range(0, h, 3):
+                q.drawLine(0, yy, w, yy)
+            q.end()
+            self._cache = img
+        p = QPainter(self)
+        p.drawImage(0, 0, img)
         p.end()
 
 

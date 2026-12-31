@@ -16,36 +16,46 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFont, QFontDatabase, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 from ..brand import QColor
 
-from .. import paths
+from .. import brand, paths
 
 PINK = QColor(255, 43, 214)
 CYAN = QColor(0, 240, 255)
 YELLOW = QColor(255, 230, 0)
 
-_fonts: dict[str, str] = {}
+_families: dict[str, str] = {}      # font file -> its family name, once loaded
+
+
+def _family(file: str) -> str:
+    fam = _families.get(file)
+    if fam is None:
+        fid = QFontDatabase.addApplicationFont(str(paths.FONTS_DIR / file))
+        fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+        fam = _families[file] = fams[0] if fams else "Sans Serif"
+    return fam
 
 
 def load_fonts() -> None:
-    from .. import brand
-
-    for key, file in brand.FONTS.items():
-        fid = QFontDatabase.addApplicationFont(str(paths.FONTS_DIR / file))
-        fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
-        _fonts[key] = fams[0] if fams else "Sans Serif"
+    """Load the theme's two fonts (others, e.g. the edition's own for the app icon, load when first asked for)."""
+    for file in brand.ACTIVE.fonts.values():
+        _family(file)
 
 
 def font(kind: str, px: int) -> QFont:
-    f = QFont(_fonts.get(kind, "Sans Serif"))
+    """The theme's "numbers" or "text" font (brand.ACTIVE: brand.edition_look() can swap it for a moment)."""
+    file = brand.ACTIVE.fonts.get(kind)
+    f = QFont(_family(file) if file else "Sans Serif")
+    if kind == "text" and brand.ACTIVE.text_scale != 1.0:
+        px = round(px * brand.ACTIVE.text_scale)
     f.setPixelSize(max(1, px))
-    if _LINING:
-        try:                       # Playfair (XCable) defaults to old-style numbers: S01E02 read "SoIEo2"
+    if brand.ACTIVE.lining and _LINING:
+        try:                       # Playfair (Gold Club) defaults to old-style numbers: S01E02 read "SoIEo2"
             f.setFeature(QFont.Tag("lnum"), 1)
         except Exception:
             pass
     return f
 
 
-_LINING = paths.XCABLE and hasattr(QFont, "setFeature")
+_LINING = hasattr(QFont, "setFeature")
 
 
 # --------------------------------------------------------------------------- neon text

@@ -94,8 +94,10 @@ def _scene(p, w: int, h: int, horizon: float = 0.62, sun_x: float = 0.5, sun_r: 
 
 
 def _title(p, w: int, x: float, y: float, px: int, anchor: str = "cm", lines: bool = False) -> None:
-    from .tv.overlays import CYAN, PINK, _chrome_text, draw_neon, font
+    from .tv.overlays import _chrome_text, draw_neon, font
     from PySide6.QtGui import QFontMetricsF
+
+    PINK, CYAN = _neon()
 
     from . import paths
 
@@ -122,7 +124,9 @@ def _title_line(p, x: float, cy: float, px: int, max_w: float) -> None:
     from PySide6.QtGui import QFontMetricsF
 
     from . import paths
-    from .tv.overlays import PINK, _chrome_text, font, neon_image
+    from .tv.overlays import _chrome_text, font, neon_image
+
+    PINK, _cyan = _neon()
 
     if paths.XCABLE:               # one gold word, fitted
         while px > 20 and neon_image("XCABLE", "numbers", px, PINK).width() > max_w:
@@ -142,12 +146,30 @@ def _title_line(p, x: float, cy: float, px: int, max_w: float) -> None:
     _chrome_text(p, "42", big, x + img.width() + px * 0.3, cy + big * 0.36)
 
 
+def _neon():
+    """The neon pink and cyan, made now (inside edition_look) rather than taken from TV mode's constants,
+    which hold the theme's colours."""
+    from .brand import QColor
+
+    return QColor(255, 43, 214), QColor(0, 240, 255)
+
+
 def render(kind: str):
+    """The art is always in the edition's own look, whatever the theme (Steam's library stays recognisable)."""
+    from . import brand
+
+    with brand.edition_look():
+        return _render(kind)
+
+
+def _render(kind: str):
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QImage, QPainter
 
     _app()
-    from .tv.overlays import CYAN, draw_neon
+    from .tv.overlays import draw_neon
+
+    _pink, CYAN = _neon()
 
     w, h = SIZES[kind]
     if kind == "_icon":

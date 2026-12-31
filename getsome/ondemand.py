@@ -581,13 +581,13 @@ def make_art(item: dict) -> bool:
         shutil.copy(frame, _art_dir() / f"{k}-fanart.part.jpg")
         os.replace(_art_dir() / f"{k}-fanart.part.jpg", _art_dir() / f"{k}-fanart.jpg")
     if "poster" in need:
-        font = paths.FONTS_DIR / brand.FONTS["text"]
+        font = paths.FONTS_DIR / brand.ACTIVE.fonts["text"]
         accent = brand.hexcolor("#ff2bd6").replace("#", "0x")
         second = brand.hexcolor("#00f0ff").replace("#", "0x")
         title = item.get("title") or "?"
-        font_w = 0.50 if paths.XCABLE else 0.47
+        font_w = brand.ACTIVE.poster_w          # the theme's text font (Gold Club: 0.50, Neon Cable: 0.47)
         for size in (92, 80, 70, 60, 52, 46):
-            lines = _wrap_title(title.upper() if not paths.XCABLE else title, size, 520, font_w)
+            lines = _wrap_title(title.upper() if brand.ACTIVE.upper else title, size, 520, font_w)
             if len(lines) <= 3 and all(len(x) * size * font_w <= 540 for x in lines):
                 break
         tmp = Path(tempfile.mkdtemp(prefix="nc42art"))

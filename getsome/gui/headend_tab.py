@@ -21,6 +21,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QMessageBox, QRadioButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from ..brand import restyle
 from .. import cablebox, headend, paths, settings
 from .dialogs import button, h2, hint
 
@@ -348,8 +349,8 @@ class HeadendSection(QWidget):
     def _frame() -> tuple[QFrame, QHBoxLayout]:
         f = QFrame()
         f.setObjectName("boxRow")
-        f.setStyleSheet("QFrame#boxRow { border: 1px solid rgba(123, 44, 255, 0.55); border-radius: 6px; }"
-                        "QFrame#boxRow QLabel { border: none; }")
+        f.setStyleSheet(restyle("QFrame#boxRow { border: 1px solid rgba(123, 44, 255, 0.55); border-radius: 6px; }"
+                                "QFrame#boxRow QLabel { border: none; }"))
         inner = QHBoxLayout(f)
         inner.setContentsMargins(8, 6, 8, 6)
         return f, inner

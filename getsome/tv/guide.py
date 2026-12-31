@@ -16,7 +16,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 from ..brand import QColor
 
-from .. import paths  # noqa: E402
+from .. import brand, paths  # noqa: E402
 from .. import fs42
 from . import overlays
 from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
@@ -99,6 +99,17 @@ class GuideRenderer:
     def _background(self, w: int, h: int) -> QImage:
         if self._bg is not None and self._bg.width() == w and self._bg.height() == h:
             return self._bg
+        if brand.ACTIVE.motif in ("rain", "stars"):        # Code Rain, Deep Space: their own backdrop
+            from . import backdrops
+
+            img = backdrops.image(brand.ACTIVE.motif, w, h, 0.55)
+            p = QPainter(img)
+            p.setPen(QPen(QColor(0, 0, 0, 60), 1))
+            for y in range(0, h, 3):
+                p.drawLine(0, y, w, y)
+            p.end()
+            self._bg = img
+            return img
         img = QImage(w, h, QImage.Format_RGB32)
         p = QPainter(img)
         g = QLinearGradient(0, 0, 0, h)
@@ -130,7 +141,8 @@ class GuideRenderer:
         draw_neon(p, "TV GUIDE", "numbers", int(88 * unit), PINK, 56 * unit, 22 * unit, "tl", flicker=True)
         p.setFont(font("text", int(28 * unit)))
         p.setPen(QColor(CYAN))
-        p.drawText(QPointF(66 * unit, 180 * unit), f"{paths.APP_NAME.upper()}  ·  YOUR CHANNEL LINEUP")
+        station = brand.ACTIVE.station or paths.APP_NAME      # ArloTV: the station's own name
+        p.drawText(QPointF(66 * unit, 180 * unit), f"{station.upper()}  ·  YOUR CHANNEL LINEUP")
         clock = now.strftime("%-I:%M")
         cw = _chrome_text(p, clock, int(84 * unit), 64 * unit, 286 * unit)
         p.setFont(font("text", int(30 * unit)))
@@ -217,7 +229,7 @@ class GuideRenderer:
         if self.now_playing:
             p.drawText(QPointF(40 * unit, h - 8 * unit), f"♪  NOW PLAYING  ·  {self.now_playing.upper()}")
         p.setPen(QColor(150, 140, 210))
-        tip = "MENU: SOUND & MUSIC"
+        tip = "MENU: SOUND, MUSIC & THEME" if brand.pickable() else "MENU: SOUND & MUSIC"
         p.drawText(QPointF(w - 40 * unit - QFontMetricsF(p.font()).horizontalAdvance(tip), h - 8 * unit), tip)
 
     def _row(self, p, ch, progs, r: QRectF, left_w, x_of, t0, t1, now, unit) -> None:

@@ -40,6 +40,13 @@ def installed() -> bool:
 
 def make_icon(dest: Path, size: int = 256) -> None:
     """A neon TV set with '42' on the screen, drawn in code (no downloaded art)."""
+    from . import brand
+
+    with brand.edition_look():          # the app icon keeps the edition's own look whatever the theme
+        _make_icon(dest, size)
+
+
+def _make_icon(dest: Path, size: int) -> None:
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPen
     from .brand import QColor

@@ -145,7 +145,7 @@ def _lut(stops) -> np.ndarray:
     out = np.zeros((256, 3), np.uint8)
     for ch in range(3):
         out[:, ch] = np.interp(np.linspace(0, 1, 256), xs, [s[1][ch] for s in stops]).astype(np.uint8)
-    if brand.XCABLE:                       # the palette mapping can jump between hues: smooth it out
+    if brand.MAPPED:                       # the palette mapping can jump between hues: smooth it out
         m = np.array([brand.map_rgb(*map(int, c)) for c in out], np.float32)
         k = np.ones(17, np.float32) / 17
         m = np.stack([np.convolve(np.pad(m[:, ch], 8, mode="edge"), k, mode="valid") for ch in range(3)], axis=1)

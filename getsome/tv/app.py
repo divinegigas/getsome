@@ -70,6 +70,7 @@ from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 
 
 LINEUP_CHECK_MS = 30_000      # cable box: how often it asks the head-end for its line-up
+REPORT_MS = 30_000            # cable box: how often it tells the head-end what it's on (and hears its status)
 
 
 class TVWindow(QMainWindow):
@@ -110,6 +111,15 @@ class TVWindow(QMainWindow):
             # setup window's Future tab reaches the box quickly)
             self.lineup_timer = QTimer(self, interval=LINEUP_CHECK_MS, timeout=self._refresh_lineup)
             self.lineup_timer.start()
+            # tell the head-end what this box is on, for its Settings → Head-end / Cable box tab (memory only
+            # there: just "now", no history); a worker thread, so a slow head-end never holds the picture
+            self.report_timer = QTimer(self, interval=REPORT_MS, timeout=self._report_to_headend)
+            self.report_timer.start()
+            self.report_soon = QTimer(self, singleShot=True, interval=4000, timeout=self._report_to_headend)
+            # "Update" pressed for this box on the head-end: this box runs its own updater (see _box_update_tick)
+            self.update_timer = QTimer(self, interval=3000, timeout=self._box_update_tick)
+            self.update_timer.start()
+            self._box_update: dict = {}
         else:
             # the setup window's Export / Restore swaps the schedule's folder: follow it at once
             self.swap_timer = QTimer(self, interval=3000, timeout=self._check_schedule_swap)
@@ -354,7 +364,95 @@ class TVWindow(QMainWindow):
                 self.side.close()
         if ch.network_type not in (VTUBE_TYPE, RETRO_TYPE, STEAM_TYPE):   # never start TV mode straight into an app
             self._save_state()
+        if self.cable_box:
+            self.report_soon.start()        # the head-end's Settings sees the new channel within seconds
         self._load_now(self.token)
+
+    def _box_update_tick(self) -> None:
+        """Cable box, asked by the head-end to update. Chosen behaviour: download and check the update in the
+        background straight away (the picture carries on), then restart TV mode on the same channel, but not
+        while an app (VacuumTube, Steam, RetroDECK) or On Demand / Music / Audiobooks is open: then it waits
+        until you leave it. Live channels come back at the live point, so a restart costs a few seconds of
+        static, like changing channel. The update itself is the normal one (GitHub Releases, checksum
+        checked): the head-end only says "check now", it never sends a file or a command."""
+        from .. import cablebox
+
+        st = self._box_update
+        if cablebox.update_wanted and not st.get("running"):
+            cablebox.update_wanted = False
+            st.clear()
+            st["running"] = True
+            threading.Thread(target=self._box_update_work, name="box-update", daemon=True).start()
+            return
+        if st.get("ready") and not st.get("restarting"):
+            busy = (self.vod.mode or self._audio_svc() or self.vtube.active or any(a.active for a in self.apps))
+            if busy:
+                if cablebox.update_state != "installed, restarts when On Demand, Music or the app is closed":
+                    cablebox.update_state = "installed, restarts when On Demand, Music or the app is closed"
+                    self._report_to_headend()
+                return
+            st["restarting"] = True
+            cablebox.update_state = "restarting"
+            try:
+                cablebox.report("tv", timeout=2)
+            except Exception:
+                pass
+            self.state.banner_info = {"header": "UPDATING  ·  BACK IN A MOMENT"}
+            self.state.banner_fade.show(3.0)
+            ch = self.channels[self.index] if self.channels else None
+            self.restart_args = ["tv"] + (["--channel", str(ch.number)] if ch else []) + (
+                ["--windowed"] if self.windowed else [])
+            QTimer.singleShot(1500, self.close)
+
+    def _box_update_work(self) -> None:
+        from .. import cablebox, updater
+
+        st = self._box_update
+
+        def say(text: str) -> None:
+            cablebox.update_state = text
+            self._report_soon_from_thread()
+        try:
+            say("checking for an update")
+            if not updater.available():
+                say(f"can't update itself (this copy of {paths.APP_NAME} wasn't installed in a way that can)")
+                return
+            c = updater.check()
+            if c.blocked:
+                say(f"can't update: {c.blocked}")
+                return
+            if not c.behind:
+                say("already up to date")
+                return
+            say("downloading the update")
+            updater.apply()
+            say("installed, restarting")
+            st["ready"] = True
+        except Exception as e:
+            _log.warning("update asked by the head-end failed: %s", e)
+            say(f"update failed: {e}"[:120])
+        finally:
+            st["running"] = False
+
+    def _report_soon_from_thread(self) -> None:
+        from .. import cablebox
+
+        ch = self.channels[self.index] if self.channels else None
+        cablebox.report_in_background(ch.number if ch else None, ch.name if ch else "", "")
+
+    def _report_to_headend(self) -> None:
+        """Cable box: the channel on screen now (number and name) and which screen, nothing more."""
+        from .. import cablebox
+
+        try:
+            ch = self.channels[self.index] if self.channels else None
+            screen = ("On Demand" if self.vod.mode else
+                      "Music" if self._audio_svc() is self.mod else
+                      "Audiobooks" if self._audio_svc() is self.abk else
+                      "TV guide" if self.state.guide else "")
+            cablebox.report_in_background(ch.number if ch else None, ch.name if ch else "", screen)
+        except Exception as e:                 # never let it disturb TV mode
+            _log.debug("status report: %s", e)
 
     def _load_now(self, token: int):
         if token != self.token:
@@ -2126,6 +2224,10 @@ class TVWindow(QMainWindow):
             from .. import cablebox
 
             cablebox.finish()                   # stop copying; the episode copies are deleted
+            try:                                # the head-end's Settings: this box left TV mode
+                cablebox.report("off", timeout=1.5)
+            except Exception:
+                pass
         super().closeEvent(ev)
 
 
@@ -2172,6 +2274,10 @@ def run_tv(windowed: bool = False, start_channel: int | None = None) -> int:
         for ms in (300, 1200, 3000, 6000):
             QTimer.singleShot(ms, _front)
     rc = app.exec()
+    if getattr(win, "restart_args", None):          # a cable box updated itself: start the new version
+        from .. import updater
+
+        updater.restart(win.restart_args)
     if win.exit_choice == "desktop":
         return EXIT_TO_DESKTOP
     if win.exit_choice == "setup" and not os.environ.get("GETSOME_FROM_SETUP"):

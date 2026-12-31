@@ -98,22 +98,32 @@ def run(log: Callable[[str], None] | None = None) -> list[str]:
         if not todo:
             return []
         assets_gen.ensure_runtime_assets()
-        for ch, st in todo:
-            try:
-                if st == "short":
-                    log(f"{ch.number} {ch.name}: schedule runs out soon, adding a week")
-                    for _ in range(2):        # one week normally does it
-                        fs42.extend_schedules([ch.name])
-                        if status(ch) == "ok":
-                            break
-                else:
-                    log(f"{ch.number} {ch.name}: schedule has ended, rebuilding (in-order shows pick up where they stopped)")
-                    builder.build_channel(ch, log=lambda line: _log.debug(line), step=lambda s: _log.info("  %s", s))
-                    model.save(chans)
-                touched.append(ch.name)
-            except Exception as e:
-                _log.exception("upkeep failed for %s", ch.name)
-                log(f"{ch.number} {ch.name}: could not update the schedule: {e}")
+        from . import activity
+
+        with activity.doing("upkeep", f"{len(todo)} channel{'s' if len(todo) != 1 else ''}"):
+            touched = _run_todo(todo, chans, log)
+    return touched
+
+
+def _run_todo(todo, chans, log) -> list[str]:
+    """run()'s work, under the lock."""
+    touched: list[str] = []
+    for ch, st in todo:
+        try:
+            if st == "short":
+                log(f"{ch.number} {ch.name}: schedule runs out soon, adding a week")
+                for _ in range(2):        # one week normally does it
+                    fs42.extend_schedules([ch.name])
+                    if status(ch) == "ok":
+                        break
+            else:
+                log(f"{ch.number} {ch.name}: schedule has ended, rebuilding (in-order shows pick up where they stopped)")
+                builder.build_channel(ch, log=lambda line: _log.debug(line), step=lambda s: _log.info("  %s", s))
+                model.save(chans)
+            touched.append(ch.name)
+        except Exception as e:
+            _log.exception("upkeep failed for %s", ch.name)
+            log(f"{ch.number} {ch.name}: could not update the schedule: {e}")
     return touched
 
 

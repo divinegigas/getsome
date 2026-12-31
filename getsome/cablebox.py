@@ -435,6 +435,63 @@ def refresh() -> bool:
     return changed
 
 
+# ------------------------------------------------------------------ status, both ways (Head-end / Cable box tab)
+
+_my_version: list[str] = []
+_report_busy = False
+last_head_status: dict = {}       # the head-end's answer to this box's latest report (TV mode)
+update_wanted = False             # the head-end's Settings asked this box to update (TV mode acts on it)
+update_state = ""                 # what this box's own update is doing, sent with each report
+
+
+def my_version() -> str:
+    if not _my_version:
+        _my_version.append(paths.version())
+    return _my_version[0]
+
+
+def report(where: str, channel: int | None = None, channel_name: str = "", screen: str = "",
+           conf: dict | None = None, timeout: float = 5.0) -> dict:
+    """Tell the head-end what this box is doing (where: "tv" or "setup"; the channel it's on now, nothing
+    else) and get back the head-end's status: {"version", "doing", "restarting", "channels", ...}.
+    Raises Unreachable; an older head-end answers "unknown call" (Unreachable too)."""
+    from .headend import PORT
+
+    conf = conf or _conf or config()
+    if not conf:
+        raise Unreachable("not a cable box")
+    rep = {"version": my_version(), "where": where, "channel": channel, "channel_name": channel_name,
+           "screen": screen, "update": update_state}
+    url = f"http://{conf['host']}:{conf.get('port', PORT)}/api/call"
+    res = _post(url, {"fn": "box_report", "args": [rep]}, conf["token"], timeout)
+    if "error" in res:
+        raise Unreachable(res["error"])
+    return res.get("result") or {}
+
+
+def report_in_background(channel: int | None, channel_name: str = "", screen: str = "") -> None:
+    """TV mode: report() on a worker thread (never holds the picture); skipped while one is still going."""
+    global _report_busy
+    if not active() or _report_busy:
+        return
+    _report_busy = True
+    import threading
+
+    def work():
+        global _report_busy, last_head_status, update_wanted
+        try:
+            last_head_status = report("tv", channel, channel_name, screen)
+            if last_head_status.get("update_now"):
+                update_wanted = True
+        except Unreachable as e:
+            _log.debug("status report: %s", e)
+        except Exception as e:                      # never let it disturb TV mode
+            _log.debug("status report failed: %s", e)
+        finally:
+            _report_busy = False
+    threading.Thread(target=work, name="box-report", daemon=True).start()
+
+
 def shared_settings() -> dict:
     """The head-end's settings that decide what the box shows."""
     keys = ("guide_channel", "ondemand_channel", "music_channel", "book_channel", "restricted_pin", "relock_minutes",

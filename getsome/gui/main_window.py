@@ -323,7 +323,7 @@ class MainWindow(QMainWindow):
 
         conf = cablebox.config()
         if conf:
-            return f"Cable box: Watch TV shows {conf.get('name')}'s channels ({paths.in_settings('System & fixes → Home network')})."
+            return f"Cable box: Watch TV shows {conf.get('name')}'s channels ({paths.in_settings('Head-end / Cable box')})."
         from .. import settings
 
         s = settings.load()
@@ -885,7 +885,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Can't reach the head-end",
                                     f"This computer is a cable box for {box.get('name')} ({box['host']}), but that "
                                     "computer isn't answering.\n\nMake sure it's switched on, on the same network, and "
-                                    f"that {paths.in_settings('System & fixes → Home network')} → “Share my channels” is ticked there.")
+                                    f"that {paths.in_settings('Head-end / Cable box')} → “The head-end” is ticked there.")
                 return
             self._start_tv()
             return

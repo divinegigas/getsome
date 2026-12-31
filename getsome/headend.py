@@ -8,8 +8,12 @@ nothing is converted (so the head-end barely works), and there are no accounts.
   TCP 4242  HTTP (also reachable over Tailscale, at the address tailscale() finds, for away from home):
     GET  /api/hello                        no auth: name, version, whether pairing is open
     POST /api/pair    {"code", "box"}      the 6-digit code shown in Settings -> a token
-    POST /api/call    {"fn", "args"}       token: schedule questions (CALLS below)
+    POST /api/call    {"fn", "args"}       token: schedule questions (CALLS below); "box_report" is a box
+                                           saying what it's on, answered with this computer's status
     GET  /f/<token>/<quoted path>          token: one file, with HTTP Range (seeking)
+    GET  /api/boxes                        this computer only (loopback): the boxes' live status, for Settings
+    POST /api/boxes/update {"ids"}         this computer only: ask those boxes to run their own updater (the
+                                           box hears it in its next report's answer, "update_now")
 
 Security: only paired boxes (token in the request), and only files inside the folders that make up
 the channels (Neon Cable 42's data folder, the library and movie folders, channels' own ad and
@@ -312,11 +316,16 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/hello":
             return self._json(self.server.hello())
+        if self.path == "/api/boxes":
+            # the setup window on this computer asks; nothing else may (the address can't be faked over TCP)
+            if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self._json({"error": "not allowed"}, 403)
+            return self._json({"boxes": self.server.box_status(), "head": head_status(self.server)})
         if self.path.startswith("/f/"):
             parts = self.path.split("/", 3)
             if len(parts) < 4 or not self._token_ok(parts[2]):
                 return self._json({"error": "not paired"}, 403)
-            self.server.seen(self.client_address[0])
+            self.server.seen(self.client_address[0], parts[2])
             return self._file(unquote(parts[3]))
         self._json({"error": "not found"}, 404)
 
@@ -325,6 +334,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self._body()
+        if self.path == "/api/boxes/update":            # Settings on this computer: "Update" on a box
+            if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self._json({"error": "not allowed"}, 403)
+            ids = [str(i) for i in (body.get("ids") or [])][:50]
+            return self._json({"result": self.server.ask_update(ids)})
         if self.path == "/api/pair":
             token = _pair(body.get("code", ""), body.get("box", ""))
             if not token:
@@ -332,9 +346,20 @@ class _Handler(BaseHTTPRequestHandler):
             _log.info("paired cable box %r", body.get("box"))
             return self._json({"token": token, **self.server.hello()})
         if self.path == "/api/call":
-            if not self._token_ok(self.headers.get("X-NC42-Token")):
+            token = self.headers.get("X-NC42-Token")
+            if not self._token_ok(token):
                 return self._json({"error": "not paired"}, 403)
-            self.server.seen(self.client_address[0])
+            self.server.seen(self.client_address[0], token)
+            if body.get("fn") == "box_report":         # what the box is on (kept in memory only)
+                args = body.get("args") or [{}]
+                rep = args[0] if isinstance(args[0], dict) else {}
+                self.server.report(token, rep)
+                res = head_status(self.server)
+                if rep.get("where") == "tv" and self.server.take_update(token):   # TV mode does the updating
+                    # only a nudge: the box runs its own updater (GitHub Releases, checksum checked), never
+                    # anything from here
+                    res["update_now"] = True
+                return self._json({"result": res})
             fn = self.server.calls.get(body.get("fn", ""))
             if fn is None:
                 return self._json({"error": "unknown call"}, 400)
@@ -419,9 +444,63 @@ class HeadEnd(ThreadingHTTPServer):
         self._roots_at = 0.0
         self._last_stream = 0.0
         self._boxes: dict[str, float] = {}      # address -> last time a paired box asked something
+        # token hash -> {"seen", ...the box's last report}. Memory only: the head-end keeps no record of what
+        # boxes watched; a box's channel is only what it says it's on now, and goes when it goes quiet.
+        self._reports: dict[str, dict] = {}
+        self.started = time.time()
+        self._update_asks: dict[str, float] = {}  # token hash -> when Settings asked that box to update
+        self.pending_restart = False            # the channels changed: restarting once they settle
 
-    def seen(self, host: str) -> None:
+    def seen(self, host: str, token: str | None = None) -> None:
         self._boxes[host] = time.time()
+        if token:
+            r = self._reports.setdefault(token_hash(token), {})
+            r["seen"] = time.time()
+
+    def report(self, token: str, rep: dict) -> None:
+        def text(k, n=60):
+            v = rep.get(k)
+            return str(v)[:n] if v not in (None, "") else ""
+
+        where = rep.get("where") if rep.get("where") in ("tv", "setup", "off") else "setup"
+        try:
+            ch = int(rep["channel"]) if where == "tv" and rep.get("channel") not in (None, "") else None
+        except (TypeError, ValueError):
+            ch = None
+        tv = where == "tv"
+        self._reports[token_hash(token)] = {
+            "seen": time.time(), "reported": time.time(), "version": text("version", 80), "where": where,
+            "channel": ch, "channel_name": text("channel_name") if tv else "", "screen": text("screen", 40) if tv else "",
+            "update": text("update", 120)}
+
+    def ask_update(self, ids: list[str]) -> int:
+        known = {token_hash(t) for t in paired_boxes()}
+        n = 0
+        for i in ids:
+            if i in known:
+                self._update_asks[i] = time.time()
+                n += 1
+        return n
+
+    def take_update(self, token: str) -> bool:
+        return self._update_asks.pop(token_hash(token), None) is not None
+
+    def box_status(self) -> list[dict]:
+        """Every paired box, with how long since it was last heard from and (if it reported lately) what it's
+        on. A box quiet for more than a few minutes loses its channel: only "now" is ever shown."""
+        now = time.time()
+        out = []
+        for token, info in paired_boxes().items():
+            h = token_hash(token)
+            r = dict(self._reports.get(h) or {})
+            seen = r.get("seen")
+            if not r.get("reported") or now - r["reported"] > REPORT_STALE:
+                for k in ("channel", "channel_name", "screen", "where"):
+                    r.pop(k, None)
+            out.append({"id": h, "name": info.get("name", "cable box"), "added": info.get("added", ""),
+                        "ago": round(now - seen) if seen else None, "update_asked": h in self._update_asks,
+                        **{k: v for k, v in r.items() if k not in ("seen", "reported")}})
+        return out
 
     def box_addresses(self) -> list[str]:
         """Addresses paired boxes used in the last day (home network or Tailscale)."""
@@ -450,6 +529,26 @@ class HeadEnd(ThreadingHTTPServer):
 
     def busy(self) -> bool:
         return time.monotonic() - self._last_stream < 120
+
+
+REPORT_STALE = 180        # seconds: a report older than this no longer says what a box is on
+
+
+def head_status(server: HeadEnd | None = None) -> dict:
+    """What this head-end is doing, for its cable boxes and its own Settings: version, building / topping up /
+    updating (activity.py), restarting with new channels, and how many channels it shares."""
+    from . import activity
+
+    act = activity.current()
+    try:
+        from . import fs42
+
+        n = len(fs42.channels())
+    except Exception:
+        n = None
+    return {"name": socket.gethostname(), "version": _code_version(), "activity": act,
+            "doing": activity.describe(act), "restarting": bool(server and server.pending_restart),
+            "channels": n, "up_since": server.started if server else None}
 
 
 def _discovery(server: HeadEnd) -> None:
@@ -492,7 +591,7 @@ def _nudge(server: HeadEnd) -> None:
     answers). Wi-Fi power saving lets an idle card doze and miss the boxes' knocks until this
     computer sends something itself (8 Dec: both boxes lost the head-end until the browser was
     opened on it). Sending a little every 20 s keeps the card and the network's address tables
-    awake; settings → Home network can also switch power saving off for good (wifi.py)."""
+    awake; Settings → Head-end / Cable box can also switch power saving off for good (wifi.py)."""
     targets = [h for h in [_gateway(), *server.box_addresses()] if h]
     if not targets:
         return
@@ -658,6 +757,7 @@ def serve(port: int = PORT) -> None:
             sig = _signature()
             if sig != seen_sig:                # still changing (a build writes one channel after another)
                 seen_sig, seen_at = sig, time.monotonic()
+            server.pending_restart = sig != started_sig
             if (sig != started_sig and time.monotonic() - seen_at >= settle and not _building()):
                 _log.info("channels or app changed: restarting the sharing service")
                 server.restart = True
@@ -694,7 +794,7 @@ def serve(port: int = PORT) -> None:
             _log.info("on Wi-Fi, power saving %s", w["powersave"] or "unknown")
             if w["powersave"] == "on":
                 _log.info("Wi-Fi power saving is on: boxes may lose this computer while it's idle "
-                             "(Settings → Home network → Keep Wi-Fi awake)")
+                             "(Settings → Head-end / Cable box → Keep Wi-Fi awake)")
     except Exception as e:
         _log.debug("wifi check: %s", e)
     try:
@@ -759,8 +859,13 @@ def _building() -> bool:
     return bool(pid) and pid != os.getpid() and assets_gen._pid_alive(pid)
 
 
+_version_cache: list[str] = []
+
+
 def _code_version() -> str:
-    return paths.version()
+    if not _version_cache:               # a git checkout asks git: once per process (an update restarts us)
+        _version_cache.append(paths.version())
+    return _version_cache[0]
 
 def ensure_current() -> None:
     """Setup window start: a sharing service still running older code (from before an update) is
@@ -928,6 +1033,41 @@ def tailscale() -> dict:
             pass
     _ts_cache = (time.monotonic(), found)
     return found
+
+
+def live_status(timeout: float = 2.0) -> dict | None:
+    """Settings on this computer: {"boxes": [...], "head": {...}} from the running sharing service, or None
+    if it isn't answering (an older service without /api/boxes answers None too)."""
+    import urllib.request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))     # this computer: never a proxy
+    try:
+        with opener.open(f"http://127.0.0.1:{PORT}/api/boxes", timeout=timeout) as r:
+            d = json.loads(r.read())
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) and "boxes" in d else None
+
+
+def ask_boxes_to_update(ids: list[str]) -> int:
+    """Settings: ask these boxes (token_hash ids) to run their own updater; how many were asked (None-safe: 0
+    when the sharing service isn't answering)."""
+    import urllib.request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/boxes/update", method="POST",
+                                 data=json.dumps({"ids": ids}).encode(), headers={"Content-Type": "application/json"})
+    try:
+        with opener.open(req, timeout=3) as r:
+            return int(json.loads(r.read()).get("result") or 0)
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
+def forget_box(box_id: str) -> None:
+    """Forget one paired box (by its token_hash id); it needs a new pairing code to watch again."""
+    boxes = {t: v for t, v in paired_boxes().items() if token_hash(t) != box_id}
+    _boxes_file().write_text(json.dumps(boxes, indent=1))
 
 
 def token_hash(token: str) -> str:

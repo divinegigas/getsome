@@ -56,7 +56,7 @@ ERRORS = {
     "failed": ("CAN'T TUNE IN", "", 90),
     "dropping": ("SIGNAL KEEPS DROPPING", "Trying again in a minute.", 60),
     "slow": ("NO SIGNAL", "The stream took too long to start.", 60),
-    "nolink": ("NO LINK YET", "Paste a stream link for this channel in Settings → Main → News channels.", 900),
+    "nolink": ("NO LINK YET", "Paste a stream link for this channel in setup: its row in the channel list.", 900),
 }
 
 

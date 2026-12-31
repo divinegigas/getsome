@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import channel_writer as cw
-from . import fs42, model, playcounts
+from . import fs42, model, paths, playcounts
 
 _log = logging.getLogger("getsome.builder")
 Log = Callable[[str], None]
@@ -388,7 +388,12 @@ def build(channels: list[model.Channel], all_channels: list[model.Channel], log:
     with upkeep.schedule_lock(wait=900, on_wait=lambda: log("waiting for a schedule update to finish…")) as got:
         if not got:
             return [(ch, "another schedule update is still running; try again in a minute") for ch in channels]
-        return _build_locked(channels, all_channels, log, step)
+        from . import activity
+
+        # the Head-end / Cable box tab (and the cable boxes) can say this computer is building
+        with activity.doing("building_future" if paths.process_schedule() == paths.FUTURE else "building",
+                            f"{len(channels)} channel{'s' if len(channels) != 1 else ''}"):
+            return _build_locked(channels, all_channels, log, step)
 
 
 def _build_locked(channels, all_channels, log: Log, step) -> list[tuple[model.Channel, str]]:
@@ -398,7 +403,11 @@ def _build_locked(channels, all_channels, log: Log, step) -> list[tuple[model.Ch
     log("preparing music and card clips (a minute or two the first time only)")
     ads.ensure_clips()
     failures = []
-    for ch in channels:
+    from . import activity
+
+    for i, ch in enumerate(channels):
+        if len(channels) > 1:
+            activity.update(f"{i + 1} of {len(channels)}")
         try:
             cw.check_number(ch, all_channels)
             # a failed earlier attempt (since renamed) must not linger as a second copy of this number

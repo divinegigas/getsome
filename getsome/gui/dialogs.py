@@ -1063,7 +1063,7 @@ class SettingsDialog(QDialog):
         self.products.setCurrentIndex(max(0, self.products.findData(self.s.get("ads_products", "few"))))
         row.addWidget(self.products, 1)
         lay.addLayout(row)
-        lay.addWidget(hint("For channels with “Commercial breaks” ticked. Rebuild after changing this (" + ("Maintenance → Rebuild all channels, below" if paths.XCABLE else "System & fixes tab → Maintenance → Rebuild all channels") + ")."))
+        lay.addWidget(hint("For channels with “Commercial breaks” ticked. Rebuild after changing this (" + ("Maintenance → Rebuild all channels, below" if paths.XCABLE else "“Rebuild all channels…” under the channel list") + ")."))
 
         lay = sec("restricted")
         lay.addWidget(h2("Restricted channels"))
@@ -1228,10 +1228,15 @@ class SettingsDialog(QDialog):
             add_steam_fix_section(self, lay)
         self._menu_ui()
 
+        # the head-end / cable box: its own tab (owner, 31 Dec), with each box's or the head-end's live status
         lay = sec("network")
-        from .network_dialogs import add_network_section, add_remote_section
+        from .headend_tab import add_headend_section
+        from .network_dialogs import add_remote_section
 
-        add_network_section(self, lay)
+        if paths.XCABLE:
+            lay.addWidget(h2("Head-end / cable box"))
+        add_headend_section(self, lay)
+        lay = sec("remote")
         add_remote_section(self, lay)
 
         lay = sec("maintenance")
@@ -1243,24 +1248,36 @@ class SettingsDialog(QDialog):
             tidy.clicked.connect(parent.cleanup)
             row.addWidget(tidy)
             lay.addLayout(row)
-            row = QHBoxLayout()
-            row.addWidget(QLabel("Rebuild every channel (after an update or a commercials change)"), 1)
-            rb = button("Rebuild all channels…")
-            rb.clicked.connect(lambda: (self._save_settings(), parent.rebuild_all()))
-            row.addWidget(rb)
-            lay.addLayout(row)
-            row = QHBoxLayout()
-            row.addWidget(QLabel("Changed or replaced video files? Re-read them and fix their channels"), 1)
-            rc = button("Recheck files…")
-            rc.clicked.connect(lambda: (self._save_settings(), self.accept(), parent.recheck_files()))
-            row.addWidget(rc)
-            lay.addLayout(row)
-            row = QHBoxLayout()
-            row.addWidget(QLabel("Delete some or all channels (your media and settings are kept)"), 1)
-            ra = button("Mark for deletion…", "danger")
-            ra.clicked.connect(lambda: (self._save_settings(), self.accept(), parent.delete_channels()))
-            row.addWidget(ra)
-            lay.addLayout(row)
+            if paths.XCABLE:               # Neon Cable 42: these three are under the channel list (31 Dec tidy-up)
+                row = QHBoxLayout()
+                row.addWidget(QLabel("Rebuild every channel (after an update or a commercials change)"), 1)
+                rb = button("Rebuild all channels…")
+                rb.clicked.connect(lambda: (self._save_settings(), parent.rebuild_all()))
+                row.addWidget(rb)
+                lay.addLayout(row)
+                row = QHBoxLayout()
+                row.addWidget(QLabel("Changed or replaced video files? Re-read them and fix their channels"), 1)
+                rc = button("Recheck files…")
+                rc.clicked.connect(lambda: (self._save_settings(), self.accept(), parent.recheck_files()))
+                row.addWidget(rc)
+                lay.addLayout(row)
+                row = QHBoxLayout()
+                row.addWidget(QLabel("Delete some or all channels (your media and settings are kept)"), 1)
+                ra = button("Mark for deletion…", "danger")
+                ra.clicked.connect(lambda: (self._save_settings(), self.accept(), parent.delete_channels()))
+                row.addWidget(ra)
+                lay.addLayout(row)
+            else:
+                lay.addWidget(hint("Rebuild all channels, Recheck files and Mark for deletion are under the channel "
+                                   "list in the setup window."))
+
+        # Neon Cable 42: the built-in channels' settings live in the setup window's channel list (their own rows
+        # since 21 Dec), so Settings no longer repeats them (owner, 31 Dec: "clean up redundancies")
+        lay = sec("builtins")
+        lay.addWidget(h2("Built-in channels"))
+        lay.addWidget(hint("The TV guide, On Demand, Music, Audiobooks, VacuumTube, Steam, RetroDECK and the live "
+                           "channels each have their own row in the setup window's channel list (cyan numbers). "
+                           "Pick one there to change its number and settings."))
 
         self._pages: list[QWidget] = []
 
@@ -1287,15 +1304,18 @@ class SettingsDialog(QDialog):
         if paths.XCABLE:                        # the original single page, in its original order
             outer.addWidget(page(["shortcuts", "tv", "movies", "commercials", "start", "guide", "ondemand", "music",
                                   "books", "make_room", "vacuumtube", "retrodeck", "steam", "news", "ads",
-                                  "restricted", "picture", "network",
+                                  "restricted", "picture", "network", "remote",
                                   "updates", "maintenance"]), 1)
         else:
             self.tabs = QTabWidget()
             self.tabs.setObjectName("settingsTabs")
-            self.tabs.addTab(page(["updates", "start", "picture", "make_room", "guide", "ondemand", "vacuumtube",
-                                   "retrodeck", "steam", "news", "ads", "restricted"]), "Main")
+            # the guide, On Demand, VacuumTube, RetroDECK, Steam and news sections are built (the channel list's
+            # rows show them, and Save still saves them) but no longer placed here: see "builtins"
+            self.tabs.addTab(page(["updates", "start", "picture", "make_room", "builtins", "ads", "restricted"]),
+                             "Main")
             self.tabs.addTab(page(["tv", "movies", "music", "books", "commercials"]), "Libraries")
-            self.tabs.addTab(page(["shortcuts", "network", "maintenance"]), "System && fixes")
+            self.tabs.addTab(page(["network"]), "Head-end / Cable box")
+            self.tabs.addTab(page(["shortcuts", "remote", "maintenance"]), "System && fixes")
             outer.addWidget(self.tabs, 1)
         row = QHBoxLayout()
         row.addStretch(1)

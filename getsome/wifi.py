@@ -1,4 +1,4 @@
-"""The head-end's Wi-Fi: is power saving on, and switch it off (Settings → Home network).
+"""The head-end's Wi-Fi: is power saving on, and switch it off (Settings → Head-end / Cable box).
 
 Why (8 Dec, owner report): both cable boxes lost the head-end at the same time while the PC was on
 and awake; its network icon showed "connected" but kept spinning, and only using the PC's own internet

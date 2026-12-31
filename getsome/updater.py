@@ -215,6 +215,14 @@ def check() -> Check:
 
 
 def apply() -> None:
+    """Install the update (the Head-end / Cable box tab, and the cable boxes, show "Updating" meanwhile)."""
+    from . import activity
+
+    with activity.doing("updating"):
+        _apply()
+
+
+def _apply() -> None:
     """Install the update. Normally a fast-forward pull; if GitHub's history was rewritten
     (old versions removed), switch to GitHub's version and drop the old history from this
     computer too. Local edits to program files always stop it (nothing is ever thrown away)."""

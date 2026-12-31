@@ -28,7 +28,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMainWindow
 
-from .. import assets_gen, fill, fs42, paths, settings
+from .. import assets_gen, brand, fill, fs42, paths, settings
 from .guide import GuideData, GuideRenderer
 from .hiss import Hiss
 from .keys import KeyMap
@@ -938,9 +938,9 @@ class TVWindow(QMainWindow):
                                 "TODAY" if prog.start.date() == dt.date.today() else "TOMORROW")
                             info["when"] = f"{day} AT {prog.start.strftime('%-I:%M %p')}"
                             return
-                    info["when"] = f"ONLY ON {paths.APP_NAME.upper()}"
+                    info["when"] = f"ONLY ON {brand.station_name().upper()}"
                 except Exception:
-                    info["when"] = f"ONLY ON {paths.APP_NAME.upper()}"
+                    info["when"] = f"ONLY ON {brand.station_name().upper()}"
 
             threading.Thread(target=find_when, daemon=True).start()
         elif kind in ("brb", "back"):
@@ -1219,8 +1219,6 @@ class TVWindow(QMainWindow):
         the new look. Colours and fonts are set when the program starts (brand.py), so a restart is how a
         theme comes on: a moment of static, like an update. Only this computer's look changes (a cable box
         has its own pick, on its own guide)."""
-        from .. import brand
-
         s = settings.load()
         s["theme"] = self.settings["theme"] = theme
         settings.save(s)

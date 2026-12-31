@@ -141,7 +141,7 @@ class GuideRenderer:
         draw_neon(p, "TV GUIDE", "numbers", int(88 * unit), PINK, 56 * unit, 22 * unit, "tl", flicker=True)
         p.setFont(font("text", int(28 * unit)))
         p.setPen(QColor(CYAN))
-        station = brand.ACTIVE.station or paths.APP_NAME      # ArloTV: the station's own name
+        station = brand.station_name()          # the theme's station name (Code Rain 42, ArloTV...)
         p.drawText(QPointF(66 * unit, 180 * unit), f"{station.upper()}  ·  YOUR CHANNEL LINEUP")
         clock = now.strftime("%-I:%M")
         cw = _chrome_text(p, clock, int(84 * unit), 64 * unit, 286 * unit)

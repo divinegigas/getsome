@@ -20,7 +20,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from ..brand import QColor
 
-from .. import paths
+from .. import brand, paths
 from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
 
 STYLES = 5
@@ -311,7 +311,7 @@ def teletext(p: QPainter, w: int, h: int, info: dict, t: float, remaining: float
 
     now = dt.datetime.now()
     put(0, 0, f"P{100 + int(info.get('channel') or 0):03d}", "w")
-    put(6, 0, "XC TEXT" if paths.XCABLE else "NC42 TEXT", "y")
+    put(6, 0, f"{brand.station_short()} TEXT", "y")
     put(20, 0, now.strftime("%a %d %b"), "c")
     put(32, 0, now.strftime("%H:%M:%S"), "y")
     # banner

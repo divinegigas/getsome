@@ -204,7 +204,8 @@ class Theme:
     fonts: dict = field(default_factory=dict)   # "numbers" and "text": file names in assets/fonts
     map: Callable[[int, int, int], RGB] = _identity
     motif: str = "grid"         # backdrop of the guide and the setup window: grid (sun + neon grid), rain, stars
-    station: str = ""           # name shown on the guide's header ("" = the app's name)
+    station: str = ""           # the on-screen station name ("" = the theme's name + " 42"; Neon Cable: the app's)
+    short: str = ""             # the short one, for the teletext page ("" = "NC42")
     lining: bool = False        # the text font defaults to old-style numbers: ask for lining ones
     poster_w: float = 0.47      # average letter width of the text font (On Demand's made-up posters)
     upper: bool = True          # On Demand's made-up posters set the title in capitals
@@ -220,20 +221,21 @@ THEMES: dict[str, Theme] = {t.id: t for t in (
           {"numbers": "Monoton-Regular.ttf", "text": "TiltNeon.ttf"}),
     Theme("coderain", "Code Rain", "Green phosphor on black, with falling code behind the guide",
           {"numbers": "VT323-Regular.ttf", "text": "VT323-Regular.ttf"}, _code_rain, motif="rain",
-          poster_w=0.44),
+          short="CR42", poster_w=0.44),
     Theme("space", "Deep Space", "Navy-black sky, stars, ice blue and a violet nebula",
-          {"numbers": "Orbitron.ttf", "text": "Exo2.ttf"}, _deep_space, motif="stars", poster_w=0.55),
+          {"numbers": "Orbitron.ttf", "text": "Exo2.ttf"}, _deep_space, motif="stars", short="DS42",
+          poster_w=0.55),
     Theme("bloodmoon", "Blood Moon", "Black and red: crimson, bone white and embers",
-          {"numbers": "MetalMania-Regular.ttf", "text": "Oswald.ttf"}, _blood_moon, poster_w=0.42,
+          {"numbers": "MetalMania-Regular.ttf", "text": "Oswald.ttf"}, _blood_moon, short="BM42", poster_w=0.42,
           text_scale=0.92),
     Theme("arlotv", "ArloTV", "Your own station: hot orange, teal and cream, marquee letters",
           {"numbers": "Bungee-Regular.ttf", "text": "Righteous-Regular.ttf"}, _arlotv, station="ArloTV",
-          poster_w=0.52),
+          short="ATV", poster_w=0.52),
     Theme("gold", "Gold Club", "XCable's look: black, gold and oxblood, Art Deco letters",
           {"numbers": "Limelight-Regular.ttf", "text": "PlayfairDisplay.ttf"}, _gold, lining=True,
-          poster_w=0.50, upper=False),
+          short="GC42", poster_w=0.50, upper=False),
     Theme("toxic", "Toxic", "90s kids' cable: slime green and purple, comic-book letters",
-          {"numbers": "Bangers-Regular.ttf", "text": "Oswald.ttf"}, _toxic, poster_w=0.42,
+          {"numbers": "Bangers-Regular.ttf", "text": "Oswald.ttf"}, _toxic, short="TX42", poster_w=0.42,
           text_scale=0.92),
 )}
 ORDER = list(THEMES)                 # the order the menus show them in
@@ -264,6 +266,23 @@ def pickable() -> bool:
 ACTIVE: Theme = THEMES[chosen()]
 FONTS = ACTIVE.fonts
 MAPPED = not ACTIVE.identity         # colours are being mapped (anything but Neon Cable)
+
+
+def station_name() -> str:
+    """The name TV mode shows on screen (station idents, "You're watching", the guide header, promos): the
+    theme's, so Code Rain says "Code Rain 42" where Neon Cable says "Neon Cable 42" (owner, 31 Dec: "instead of
+    neon cable it should say code rain"). The program itself keeps its name (paths.APP_NAME: window titles, the
+    app menu, Settings, the AppImage). XCable is always XCable."""
+    if XCABLE or ACTIVE.id == "neon":
+        return paths.APP_NAME
+    return ACTIVE.station or f"{ACTIVE.name} 42"
+
+
+def station_short() -> str:
+    """The short station name (the teletext page's "NC42 TEXT")."""
+    if XCABLE:
+        return "XC"
+    return ACTIVE.short or "NC42"
 
 
 def map_rgb(r: int, g: int, b: int) -> RGB:

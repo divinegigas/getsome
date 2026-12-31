@@ -756,9 +756,20 @@ one, maybe one called ArloTV. maybe one or two more you think would be cool".
 - **Kept as they were:** XCable (always Gold Club, no theme row or Look section: "XCable isn't changed unless
   asked"); the app icon and Steam art (`brand.edition_look()`, so they stay recognisable). On Demand's made-up
   posters use the theme's font and colours when they're made (already-made ones stay).
+- **The on-screen name follows the theme** (owner, 31 Dec, after seeing the first build: "the program should keep
+  the name ofcourse, but instead of neon cable it should say code rain if you pick that one"): `brand.station_name()`
+  = the theme's name + " 42" ("Code Rain 42", "Deep Space 42", "Blood Moon 42", "Gold Club 42", "Toxic 42"),
+  ArloTV just "ArloTV", Neon Cable and XCable their own. Used by the station ident ("You're watching"), the art
+  stings, the guide header, promos' "ONLY ON …"; the teletext page says `brand.station_short()` ("CR42 TEXT"…).
+  The program keeps its name (`paths.APP_NAME`): window titles, app menu, Settings, the setup window's logo, the
+  AppImage, the printed schedule, the made-up "here on …" promo facts baked into a channel's pool at build time.
+- **FS42's slates follow the theme too** (`assets_gen`: good night clip, please stand by, be right back, off air,
+  intermission still): made in the theme's "numbers" font and colours; `runtime/.look` holds the theme they were
+  made in and only those five are remade when it changes (every start runs `ensure_runtime_assets`). Files are
+  made aside and swapped in (`_make`). XCable keeps its old slates. A cable box plays the head-end's slates.
 - Small fixes found on the way: four inline stylesheets weren't run through `restyle()` (setup window's "CHANNEL
   SETUP", head-end box rows, schedule legend swatches, build step label), so they showed neon colours in XCable.
-- **Tested in the sandbox** (`tests/test_themes.py`, 17 tests): every theme's fonts and licences bundled, Neon is
+- **Tested in the sandbox** (`tests/test_themes.py`, 19 tests; the last two: the on-screen name, slates remade only on a theme change): every theme's fonts and licences bundled, Neon is
   identity and Gold Club equals XCable's old values, each theme keeps backgrounds dark, white text light and dim
   hints readable, the pick from settings / fallback / XCable forced to Gold Club, `edition_look()`, the guide menu's
   THEME row (cycle, pending pick, forgotten on reopen, none in XCable), menu and backdrops paint. Screenshots of the

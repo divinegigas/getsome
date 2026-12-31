@@ -14,7 +14,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient)
 from ..brand import QColor
 
-from .. import paths  # noqa: E402
+from .. import brand, paths  # noqa: E402
 from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
 
 from collections import OrderedDict
@@ -420,8 +420,9 @@ def _station_id(p, w, h, info, t, dur):
     p.setOpacity(1)
     if dur >= 4:
         _text(p, "YOU'RE WATCHING", int(44 * unit), w / 2, h * 0.16, QColor(CYAN))
-    tw = QFontMetricsF(font("text", int(70 * unit))).horizontalAdvance(f"{paths.APP_NAME.upper()}")
-    _chrome_text(p, f"{paths.APP_NAME.upper()}", int(70 * unit), w / 2 - tw / 2, h * 0.80)
+    station = brand.station_name().upper()          # the theme's name (Code Rain 42...), not the program's
+    tw = QFontMetricsF(font("text", int(70 * unit))).horizontalAdvance(station)
+    _chrome_text(p, station, int(70 * unit), w / 2 - tw / 2, h * 0.80)
 
 
 def _sting(p, w, h, info, t, dur):

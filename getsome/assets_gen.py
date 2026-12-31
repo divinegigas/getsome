@@ -8,6 +8,7 @@ the overrides folder (~/.local/share/getsome/overrides/) to replace any of them.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -25,11 +26,35 @@ def _esc(p: Path) -> str:
     return str(p).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
 
 
+def _look() -> tuple[str, Path, object]:
+    """The theme for the slates FS42 plays (good night, stand by, be right back, off air, intermission): its id,
+    its "numbers" font and its colour map. XCable keeps the slates it always had (Monoton, neon colours)."""
+    if paths.XCABLE:
+        return "edition", FONT, lambda c: c
+    from . import brand
+
+    def colour(c: str) -> str:            # "0xRRGGBB" through the theme's palette
+        return "0x" + brand.hexcolor("#" + c[2:8])[1:] + c[8:]
+
+    return brand.ACTIVE.id, paths.FONTS_DIR / brand.ACTIVE.fonts["numbers"], colour
+
+
 def _text(txt: str, size: int, y: str, color: str = "0xFF2BD6") -> str:
+    _tid, font, colour = _look()
     return (
-        f"drawtext=fontfile='{_esc(FONT)}':text='{txt}':fontsize={size}:fontcolor={color}"
-        f":x=(w-text_w)/2:y={y}:shadowcolor=0x00F0FF@0.8:shadowx=4:shadowy=4"
+        f"drawtext=fontfile='{_esc(font)}':text='{txt}':fontsize={size}:fontcolor={colour(color)}"
+        f":x=(w-text_w)/2:y={y}:shadowcolor={colour('0x00F0FF')}@0.8:shadowx=4:shadowy=4"
     )
+
+
+def _signoff() -> tuple[list[str], list[str]]:
+    """The "good night" clip, in the theme's letters and colours."""
+    _tid, _font, colour = _look()
+    return (["-f", "lavfi", "-i", f"color=c={colour('0x05000F')}:size={W}x{H}:rate=30:duration=12",
+             "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=12"],
+            ["-vf", ",".join([_text("GOOD NIGHT", 130, "(h/2)-150"),
+                              _text("WE NOW CONCLUDE OUR BROADCAST DAY", 34, "(h/2)+60", "0x00F0FF")]),
+             "-af", "volume=0.0"])
 
 
 # name -> (ffmpeg input args, output args)
@@ -47,13 +72,8 @@ RECIPES: dict[str, tuple[list[str], list[str]]] = {
         ["-vf", f"geq=lum='random(1)*255':cb=128:cr=128,scale=640:360:flags=neighbor,format=yuv420p",
          "-af", "highpass=f=200,lowpass=f=9000"],
     ),
-    "signoff.mp4": (
-        ["-f", "lavfi", "-i", f"color=c=0x05000F:size={W}x{H}:rate=30:duration=12",
-         "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=12"],
-        ["-vf", ",".join([_text("GOOD NIGHT", 130, "(h/2)-150"), _text("WE NOW CONCLUDE OUR BROADCAST DAY", 34, "(h/2)+60", "0x00F0FF")]),
-         "-af", "volume=0.0"],
-    ),
 }
+THEMED = ("signoff.mp4",)    # made by _signoff() in the theme's look, with STILLS (redone when the theme changes)
 
 STILLS: dict[str, tuple[str, str]] = {
     "standby.png": ("PLEASE STAND BY", "0x1A0030"),
@@ -97,14 +117,24 @@ def ensure_runtime_assets(force: bool = False) -> None:
     """Create (or copy from overrides) everything in runtime/ that FS42 configs reference."""
     paths.ensure_dirs()
     ff = _ffmpeg()
-    for name, (inputs, outputs) in RECIPES.items():
-        _make(name, force, [ff, "-y", "-loglevel", "error", *inputs, *outputs,
-                            *video_codec_args("low" if name == "static.mp4" else "normal"),
-                            "-c:a", "aac", "-shortest"])
+    tid, _font, colour = _look()
+    stamp = runtime_path(".look")         # the theme the slates were made in
+    try:
+        restyle = stamp.read_text().strip() != tid
+    except OSError:
+        restyle = True
+    for name, (inputs, outputs) in {**RECIPES, "signoff.mp4": _signoff()}.items():
+        _make(name, force or (restyle and name in THEMED),
+              [ff, "-y", "-loglevel", "error", *inputs, *outputs,
+               *video_codec_args("low" if name == "static.mp4" else "normal"), "-c:a", "aac", "-shortest"])
     for name, (txt, bg) in STILLS.items():
-        _make(name, force, [ff, "-y", "-loglevel", "error", "-f", "lavfi",
-                            "-i", f"color=c={bg}:size={W}x{H}:duration=1",
-                            "-vf", _text(txt, 90, "(h-text_h)/2"), "-frames:v", "1"])
+        _make(name, force or restyle, [ff, "-y", "-loglevel", "error", "-f", "lavfi",
+                                       "-i", f"color=c={colour(bg)}:size={W}x{H}:duration=1",
+                                       "-vf", _text(txt, 90, "(h-text_h)/2"), "-frames:v", "1"])
+    try:
+        stamp.write_text(tid)
+    except OSError:
+        pass
     # FS42's own defaults use these names
     for alias, src in (("off_air_pattern.mp4", "bars_tone.mp4"),):
         dst = runtime_path(alias)
@@ -466,4 +496,6 @@ def _make(name: str, force: bool, cmd: list[str]) -> None:
     if dst.exists() and not force:
         return
     _log.info("generating %s", name)
-    subprocess.run([*cmd, str(dst)], check=True)
+    part = dst.with_name(f".part-{os.getpid()}-{name}")     # made aside, then swapped in: a channel playing it
+    subprocess.run([*cmd, str(part)], check=True)           # (or another process making it) never sees half a file
+    os.replace(part, dst)

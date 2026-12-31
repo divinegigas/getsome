@@ -186,3 +186,45 @@ def test_backdrops_draw(env, motif):
     overlays.load_fonts()
     img = backdrops.image(motif, 320, 180)
     assert img.width() == 320 and not img.isNull()
+
+
+def test_on_screen_name_follows_the_theme_and_the_program_keeps_its_own(monkeypatch):
+    from getsome import paths
+
+    brand = _brand()
+    for tid, name, short in (("neon", "Neon Cable 42", "NC42"), ("coderain", "Code Rain 42", "CR42"),
+                             ("arlotv", "ArloTV", "ATV"), ("bloodmoon", "Blood Moon 42", "BM42")):
+        monkeypatch.setattr(brand, "ACTIVE", brand.THEMES[tid])
+        assert brand.station_name() == name
+        assert brand.station_short() == short
+        assert paths.APP_NAME == "Neon Cable 42"          # window titles, app menu, Settings: unchanged
+    monkeypatch.setattr(brand, "XCABLE", True)
+    assert brand.station_name() == paths.APP_NAME and brand.station_short() == "XC"
+
+
+def test_slates_are_remade_only_when_the_theme_changes(env, monkeypatch):
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    from getsome import assets_gen, paths
+
+    brand = _brand()
+    paths.ensure_dirs()
+    for f in ("ensure_music", "ensure_upnext", "ensure_nobumps"):
+        monkeypatch.setattr(assets_gen, f, lambda force=False: None)
+    made = []
+    real = assets_gen.subprocess.run
+    monkeypatch.setattr(assets_gen.subprocess, "run",
+                        lambda cmd, **kw: (made.append(Path(cmd[-1]).name.split("-", 2)[-1]), real(cmd, **kw))[1])
+    monkeypatch.setattr(brand, "ACTIVE", brand.THEMES["coderain"])
+    assets_gen.ensure_runtime_assets()
+    assert {"signoff.mp4", "standby.png", "offair.png"} <= set(made)
+    assert assets_gen.runtime_path(".look").read_text() == "coderain"
+    made.clear()
+    assets_gen.ensure_runtime_assets()
+    assert made == []                                     # same theme: nothing remade
+    monkeypatch.setattr(brand, "ACTIVE", brand.THEMES["space"])
+    assets_gen.ensure_runtime_assets()
+    assert sorted(made) == sorted(["signoff.mp4", *assets_gen.STILLS])   # bars and static stay
+    assert not list(assets_gen.runtime_path("").glob(".part-*"))

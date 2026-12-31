@@ -30,6 +30,7 @@ TV mode. See `CLAUDE.md` for the brief and the ground rules, and
 | Audiobooks (29 Nov) | ✅ **confirmed by the owner (11 Dec)**: audiobook library, channel 2, places kept per book, chapters, speed, sleep timer, cover art (no visualizer), cable box; see "Audiobooks" |
 | VacuumTube on channel 1 (1 Dec) | ✅ **confirmed by the owner** ("works great", coming back returns to the cable); OK button instead of a countdown since v2026.12.01.4: tune to 1 and VacuumTube (YouTube's TV interface, a separate app) opens; close it and you're back on the cable; downloads it on OK if missing (AppImage first, Flatpak fallback); not in XCable; see "VacuumTube (channel 1)" |
 | Commercials for long waits (21 Dec) | ✅ **confirmed by the owner (21 Dec) on the head PC and the cable box** (v2026.12.21.3; a box needs the update too) · the guide preview showing them is 🔨 built, waiting on the owner's test: timed channels (on the hour, or hour and half hour; movie channels included) without commercial breaks play commercials when the wait for the next programme is over 65 s, with a "NEXT  Title  IN 3:42" countdown in the bottom-left corner; the last 10 s stay the intermission countdown; see "Commercials for long waits" |
+| Head-end / Cable box tab + Settings tidy-up (31 Dec) | 🔨 built, waiting on the owner's test: Settings has a **Head-end / Cable box** tab (this computer is: just itself / the head-end / a cable box). The head-end view lists every paired box with a green/red dot, the channel it's on now, its version, and **Update** / **Update all** (the box runs its own updater); the box view shows the head-end's dot, what it's doing (building, topping up schedules, updating, restarting with new channels) and its version. The built-in channels' settings left Settings → Main (they're in the channel list's rows), and Rebuild all / Recheck / Mark for deletion left Settings → Maintenance (under the channel list). Head-end and boxes both need the update; see "Head-end / Cable box tab" |
 | Countdowns never over 10 s (30 Dec) | 🔨 built, waiting on the owner's test: every channel (with or without commercial breaks, timed or back to back) plays commercials over any wait longer than 10 s, so the countdown screen shows for 2 to 10 seconds at most; a box needs the update too; see "Countdowns never over 10 seconds" |
 | Box keeps the episode going (28 Dec) | 🔨 built, waiting on the owner's test: after 5 minutes on one programme a cable box quietly copies the rest of that episode (and its commercials) to its own drive at about 3x playback speed, so a head PC that reboots, rebuilds or drops off the Wi-Fi no longer cuts the show off; the box takes the head-end's line-up again after the episode; see "Box keeps the episode going" |
 | Episode info maker (25 Dec) | 🔨 built, waiting on the owner's test: Settings → TV library → "Episode info maker…" writes episode .nfo files for shows numbered straight through (anime), with an ask-first episode-list lookup and Undo; see "Episode info maker" |
@@ -726,6 +727,63 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   as a Bigscreen app with a proper tile, remote/gamepad navigation in the setup window, maybe launching
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
+
+## Head-end / Cable box tab, box updates and the Settings tidy-up (31 Dec, owner's request)
+Owner: "improve the setup menu a little, clean up redundancies and make it more organized … the head unit/cable box
+should have its own tab. And in that tab either having head unit or cable box ticked should show different
+information, for the head unit you should be able to see each unit attached, maybe what channel they are on and
+maybe what version they are running. And a dot that's either green or red. For the cable boxes they should see the
+head unit, if it's building or updating." Then: "being able to force a update on the boxes so I don't need to go to
+every room in the house".
+- **Settings layout (Neon only; XCable keeps its single page, with the new section in the old Home network place):**
+  Main (Updates, Starting up, Picture & sound, a "Built-in channels" note, Commercial breaks, Restricted channels),
+  Libraries (as before), **Head-end / Cable box** (new), System & fixes (Shortcuts + Steam, Remote control,
+  Maintenance = Clean up channels only). The guide / On Demand / VacuumTube / RetroDECK / Steam / news sections are
+  still built by `SettingsDialog` (the channel list's special rows show them, and Save saves them unchanged) but no
+  longer placed on Main, because since 21 Dec they're edited from the channel list. Rebuild all / Recheck files /
+  Mark for deletion were in both Maintenance and under the channel list: now only under the list (XCable keeps both).
+  The Main tab went from about 2,450 px tall to about 600.
+- **The tab** (`gui/headend_tab.py`, `HeadendSection`; old `add_network_section` removed, pairing dialogs stay in
+  `network_dialogs.py`): three radio buttons. Head-end = sharing ticked (`headend.enable`); Cable box = paired
+  (`ConnectDialog`; switching from head-end asks first and stops sharing once paired); Just this computer turns
+  either off after a question. Refreshes every 5 s, only while showing (the setup window builds hidden copies of
+  Settings: those never ask), on a worker thread.
+  - Head-end view: this computer's dot + what it's doing, addresses/Tailscale, Keep Wi-Fi awake (as before),
+    then one row per paired box: dot (green = heard from in the last 75 s), "Watching channel N · Name"
+    (or setup window open / TV mode closed / off), version compared with this computer, its update state, and
+    **Update** / **Forget** (forget is per box now; "Forget cable boxes" is gone). **Update all boxes** below.
+  - Cable box view: the head-end's dot (green sharing, amber building / topping up / updating / restarting with
+    new channels, red not answering), its version compared with this box, Connect to another head-end, Stop being
+    a cable box.
+- **How it talks** (`headend.py`): `POST /api/call {"fn": "box_report", "args": [{version, where: tv|setup|off,
+  channel, channel_name, screen, update}]}` (token as usual) → `head_status()` = {name, version, activity, doing,
+  restarting, channels, up_since}, plus `"update_now": true` once when Settings asked that box to update (only to
+  TV mode's reports). `GET /api/boxes` and `POST /api/boxes/update {"ids"}` answer **loopback only** (Settings on
+  the head-end; ids are `token_hash`, tokens never leave the service). **Privacy:** box reports live only in the
+  service's memory (`HeadEnd._reports`), a report older than 3 min (`REPORT_STALE`) no longer shows a channel,
+  "off" and "setup" reports carry none, nothing is logged or written. Any token'd request (files too) counts as
+  "heard from", so older boxes still get a dot (version unknown). An older head-end answers "unknown call": the box
+  view says "Sharing (update the head-end to see what it's doing)".
+- **TV mode on a box** (`tv/app.py`): reports every 30 s (`REPORT_MS`) and 4 s after each tune, on a worker thread
+  (`cablebox.report_in_background`), and "off" when it closes. `activity.py`: `activity.json` in the data folder
+  ({what, detail, since, pid}) written by builds (`builder.build`, "2 of 5"), upkeep (`upkeep.run`) and the updater
+  (`updater.apply`); a dead pid counts as idle. No content in it.
+- **Box updates, decided behaviour:** the head-end only passes "check now" on; the box runs its own
+  `updater.check()` / `apply()` (GitHub Releases + sha256 for AppImages, git pull for a checkout), never a file or
+  command from the head-end. It downloads in the background while TV keeps playing, reports each step (checking,
+  downloading, installed, already up to date, can't update / failed + why), then restarts TV mode on the same
+  channel (`run_tv` → `updater.restart(["tv", "--channel", N])`; a live channel comes back at the live point, a few
+  seconds of static). It waits while On Demand, Music, Audiobooks, VacuumTube, Steam or RetroDECK is open. A box
+  that's off or not in TV mode picks the ask up when TV mode next starts (asks live in the service's memory, so a
+  service restart drops them: press Update again).
+- **Tested in the sandbox** (`tests/test_headend_status.py`, 12 tests): activity file (nesting, dead pid); a real
+  HeadEnd on a free port with two paired boxes: reports, live status, stale channel dropped, unpaired token refused,
+  non-loopback callers refused on both Settings endpoints, update asked → only TV mode's report gets it, once →
+  box's update state on its row, forget one box; Settings tabs and that the hidden sections still save; the tab
+  showing a box's channel and a red box; the box's update flow (download then restart on the same channel; waits in
+  On Demand; "already up to date" doesn't restart). Screenshots of both views in the shared notes folder.
+  **Not tested:** real head PC and box, TV mode itself (python-mpv isn't installed in the sandbox), a real
+  AppImage self-update from a head-end's request.
 
 ## Countdowns never over 10 seconds (30 Dec, owner's request)
 Owner: "chanels with commercials can still end up with a 3 or 4 min countdown at the end of a briadcast. Can we fix

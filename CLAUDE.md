@@ -109,7 +109,8 @@ getsome/musiclib.py      Music On Demand data: music folders scan (mutagen tags)
 getsome/booklib.py       Audiobooks data: books (folders or .m4b chapters), authors, narrators, descriptions, places per book
 getsome/steam.py         running under Steam (Big Picture): env fixes, X11 window, launch log
 getsome/steam_shortcut.py  "Add to Steam" (shortcuts.vdf, binary VDF) + startup artwork safety net; art in steam_art.py
-getsome/headend.py       share channels on the home network (HTTP 4242 + UDP 4243 discovery, pairing, Range files)
+getsome/headend.py       share channels on the home network (HTTP 4242 + UDP 4243 discovery, pairing, Range files, box status; GUI: gui/headend_tab.py)
+getsome/activity.py      what this computer is busy with (building, topping up, updating) for the Head-end / Cable box tab
 getsome/wifi.py          head-end Wi-Fi power saving: detect + "Keep Wi-Fi awake" (nmcli)
 getsome/cablebox.py      watch a head-end's channels: reroutes TV mode's fs42/ads/artwork/model calls, URLs for mpv
 getsome/carryover.py     cable box: after 5 min on a programme, copy the rest of the episode here and finish it if the head-end drops out
@@ -130,7 +131,7 @@ getsome/library.py       library folders + scan caches
 getsome/assets_gen.py    runtime media, up-next clips, guide-music composer process
 getsome/synth.py, music.py   synthesizer + composer (10 original guide tracks)
 getsome/beds.py          short original beds: jrpg, metal, rock, punk, reggae, ska (cards, ads, intermissions)
-getsome/gui/             setup window (theme, main_window, channel_editor, schedule_editor, dialogs, workers)
+getsome/gui/             setup window (theme, main_window, channel_editor, schedule_editor, dialogs, headend_tab, workers)
 packaging/               build_appimage.sh, AppRun, excludelist (AppImage build); .github/workflows/appimage.yml publishes
 getsome/tv/              TV mode (app, mpv_widget, overlays, bumpers, intermissions, ads_paint, art_paint, guide, menu, ondemand, musicdemand, bookdemand, visualizers, vacuumchannel, newschannel, awake, hiss, keys, gamepad)
 ```

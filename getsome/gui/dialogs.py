@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from ..brand import restyle
 from .. import paths  # noqa: E402
 from .. import library, model, settings
 from . import theme
@@ -818,7 +819,7 @@ class BuildDialog(QDialog):
         if failures:
             self.stepl.setText("Some channels could not be built:\n" + "\n".join(f"• {n}: {e}" for n, e in failures))
             self.stepl.setObjectName("warn")
-            self.stepl.setStyleSheet(f"color: {theme.SUN};")
+            self.stepl.setStyleSheet(restyle(f"color: {theme.SUN};"))
             if self.log.isHidden():
                 self._toggle_details()
         else:
@@ -908,6 +909,9 @@ class SettingsDialog(QDialog):
         row.addWidget(self.awake_hours)
         row.addStretch(1)
         lay.addLayout(row)
+
+        lay = sec("look")
+        self._look_ui(lay)
 
         lay = sec("picture")
         lay.addWidget(h2("Picture & sound"))
@@ -1311,7 +1315,8 @@ class SettingsDialog(QDialog):
             self.tabs.setObjectName("settingsTabs")
             # the guide, On Demand, VacuumTube, RetroDECK, Steam and news sections are built (the channel list's
             # rows show them, and Save still saves them) but no longer placed here: see "builtins"
-            self.tabs.addTab(page(["updates", "start", "picture", "make_room", "builtins", "ads", "restricted"]),
+            self.tabs.addTab(page(["updates", "start", "look", "picture", "make_room", "builtins", "ads",
+                                   "restricted"]),
                              "Main")
             self.tabs.addTab(page(["tv", "movies", "music", "books", "commercials"]), "Libraries")
             self.tabs.addTab(page(["network"]), "Head-end / Cable box")
@@ -1336,6 +1341,76 @@ class SettingsDialog(QDialog):
         if self.tabs is not None:               # open on the tab used last time (while the setup window is open)
             self.tabs.setCurrentIndex(SettingsDialog._last_tab)
             self.tabs.currentChanged.connect(lambda i: setattr(SettingsDialog, "_last_tab", i))
+
+    # ---------------------------------------------------------------- look (themes)
+    def _look_ui(self, lay) -> None:
+        """Settings → Main → Look: the theme (brand.THEMES). Neon Cable 42 only; XCable keeps its own look."""
+        from .. import brand
+
+        self.theme_pick = None
+        if not brand.pickable():
+            return
+        lay.addWidget(h2("Look"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Theme"))
+        self.theme_pick = QComboBox()
+        for tid in brand.ORDER:
+            self.theme_pick.addItem(brand.THEMES[tid].name, tid)
+        cur = self.s.get("theme") if self.s.get("theme") in brand.THEMES else brand.DEFAULT
+        self.theme_pick.setCurrentIndex(max(0, self.theme_pick.findData(cur)))
+        row.addWidget(self.theme_pick, 1)
+        self.theme_swatch = QLabel()
+        row.addWidget(self.theme_swatch)
+        lay.addLayout(row)
+        self.theme_blurb = hint("")
+        lay.addWidget(self.theme_blurb)
+        lay.addWidget(hint("Colours, letters and backdrops of TV mode and this window. Your channels and media "
+                           "aren't touched. Also changeable with MENU on the TV guide. A cable box has its own "
+                           "pick, on its own guide."))
+        self.theme_pick.currentIndexChanged.connect(lambda _i: self._theme_preview())
+        self._theme_preview()
+
+    def _theme_preview(self) -> None:
+        """The picked theme's description and five colour dots (drawn as they'll look, not mapped again)."""
+        from PySide6.QtGui import QColor as RawColor, QPainter, QPixmap
+
+        from .. import brand
+
+        tid = self.theme_pick.currentData()
+        self.theme_blurb.setText(brand.THEMES[tid].blurb + ("" if tid == brand.ACTIVE.id else
+                                                            f"  (comes on when {paths.APP_NAME} restarts)"))
+        d, gap = 18, 6
+        pm = QPixmap(5 * d + 4 * gap + 2, d + 2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(RawColor(255, 255, 255, 90))
+        for k, rgb in enumerate(brand.swatch(tid)):
+            p.setBrush(RawColor(*rgb))
+            p.drawEllipse(1 + k * (d + gap), 1, d, d)
+        p.end()
+        self.theme_swatch.setPixmap(pm)
+
+    def _theme_changed(self) -> bool:
+        from .. import brand
+
+        return bool(self.theme_pick) and self.theme_pick.currentData() != brand.ACTIVE.id
+
+    def _restart_for_theme(self) -> None:
+        """Saved a new theme: offer to restart the setup window now (and TV mode, if it's open)."""
+        from .. import brand
+
+        main = self.parent()
+        tv_on = getattr(main, "tv_proc", None) is not None and main.tv_proc.poll() is None
+        name = brand.THEMES[self.s.get("theme", brand.DEFAULT)].name     # (builds are modal: none runs now)
+        text = (f"Restart {paths.APP_NAME} now to switch to {name}?"
+                + ("\n\nTV mode is open and will be closed." if tv_on else "")
+                + "\n\nOr pick No: it comes on the next time it starts.")
+        if QMessageBox.question(self, "Theme", text) != QMessageBox.Yes:
+            return
+        if tv_on:
+            main.tv_proc.terminate()
+        self._restart()
 
     # ---------------------------------------------------------------- app menu
     def _menu_ui(self) -> None:
@@ -1484,8 +1559,11 @@ class SettingsDialog(QDialog):
             lst.addItem(d)
 
     def _save(self):
+        new_theme = self._store is None and self._theme_changed()
         self._save_settings()
         self.accept()
+        if new_theme:
+            self._restart_for_theme()
 
     def _music_ui(self, lay) -> None:
         """Settings → Music: the music folders, Scan music now, the Music channel and visualizer."""
@@ -2163,6 +2241,8 @@ class SettingsDialog(QDialog):
         self.s["steam_window"] = self.steam_window.currentData()
         self.s["guide_preview_step"] = int(self.gpreview_step.currentData())
         self.s["guide_preview_seconds"] = int(self.gpreview_secs.value())
+        if getattr(self, "theme_pick", None) is not None:
+            self.s["theme"] = self.theme_pick.currentData()
         if hasattr(self, "auto_mount_libs"):
             self.s["auto_mount_libraries"] = self.auto_mount_libs.isChecked()
         if self._store is not None:

@@ -12,6 +12,9 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6 import QtGui
+
+from .. import brand
 from ..brand import QColor
 
 from .overlays import CYAN, PINK, YELLOW, _chrome_text, font
@@ -240,9 +243,10 @@ class TrackMenu:
 
 
 class MusicMenu:
-    """MENU on the guide channel: what you hear (music or the preview) and which music."""
+    """MENU on the guide channel: what you hear (music or the preview), which music, and the theme (the look of
+    TV mode and the setup window; Neon Cable 42 only). A theme is picked with ◂ ▸ and switched to with OK: TV
+    mode restarts on the guide in the new look (brand.py reads the theme when the program starts)."""
 
-    ROWS = ("sound", "music", "close")
     SOUNDS = (("music", "Guide music"), ("preview", "Preview channel"))
 
     def __init__(self):
@@ -253,12 +257,16 @@ class MusicMenu:
         self.sound = "music"
         self.preview_available = True
         self._touched = 0.0
+        self.ROWS = ("sound", "music", "theme", "close") if brand.pickable() else ("sound", "music", "close")
+        self.themes = list(brand.ORDER)
+        self.t = self.themes.index(brand.ACTIVE.id) if brand.ACTIVE.id in self.themes else 0
 
     def show(self, options: list[tuple[str, str, bool]], current: str, sound: str = "music",
              preview_available: bool = True) -> None:
         self.sound, self.preview_available = sound, preview_available
         self.options = options
         self.i = next((k for k, o in enumerate(options) if o[0] == current), 0)
+        self.t = self.themes.index(brand.ACTIVE.id) if brand.ACTIVE.id in self.themes else 0
         self.row = 0
         self.open = True
         self._touched = time.monotonic()
@@ -274,17 +282,27 @@ class MusicMenu:
         self._touched = time.monotonic()
 
     def change(self, d: int) -> tuple[str, str] | None:
-        """("sound", "music"|"preview") or ("music", track key)."""
+        """("sound", "music"|"preview"), ("music", track key) or ("theme", theme id: picked, not yet on)."""
         self._touched = time.monotonic()
         if self.ROWS[self.row] == "sound":
             if not self.preview_available:
                 return None
             self.sound = "preview" if self.sound == "music" else "music"
             return "sound", self.sound
+        if self.ROWS[self.row] == "theme":
+            self.t = (self.t + d) % len(self.themes)
+            return "theme", self.themes[self.t]
         if self.ROWS[self.row] != "music" or not self.options:
             return None
         self.i = (self.i + d) % len(self.options)
         return "music", self.options[self.i][0]
+
+    def pending_theme(self) -> str | None:
+        """The theme picked on the THEME row, if it isn't the one on now (OK switches to it)."""
+        if "theme" not in self.ROWS:
+            return None
+        tid = self.themes[self.t]
+        return tid if tid != brand.ACTIVE.id else None
 
     def refresh(self, options: list[tuple[str, str, bool]]) -> None:
         """Update which tracks are ready while the menu is open."""
@@ -296,7 +314,7 @@ class MusicMenu:
         if not self.open:
             return
         unit = h / 1080.0
-        pw, ph = 960 * unit, 466 * unit
+        pw, ph = 960 * unit, (466 + 86 * (len(self.ROWS) - 3)) * unit
         x0, y0 = (w - pw) / 2, (h - ph) / 2
         p.save()
         p.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0, 120))
@@ -314,11 +332,16 @@ class MusicMenu:
         p.setPen(QPen(QColor(CYAN), 2))
         p.drawPath(panel)
         p.fillRect(QRectF(x0 + s_, y0 - 7 * unit, pw * 0.35, 7 * unit), QColor(PINK))
-        _chrome_text(p, "GUIDE SOUND", int(56 * unit), x0 + 60 * unit, y0 + 80 * unit)
+        _chrome_text(p, "GUIDE OPTIONS" if "theme" in self.ROWS else "GUIDE SOUND", int(56 * unit),
+                     x0 + 60 * unit, y0 + 80 * unit)
         key, name, ready = self.options[self.i] if self.options else ("", "No music yet", False)
         n_ready = sum(1 for o in self.options if o[2] and not o[0].startswith("shuffle"))
         hear = dict(self.SOUNDS)[self.sound] if self.preview_available else "Guide music (preview is off)"
-        rows = [("HEAR", hear), ("TRACK", f"{name}" + ("" if ready else "  (composing…)")), ("CLOSE", "")]
+        pending = self.pending_theme()
+        labels = {"sound": ("HEAR", hear), "music": ("TRACK", f"{name}" + ("" if ready else "  (composing…)")),
+                  "theme": ("THEME", brand.THEMES[self.themes[self.t]].name),
+                  "close": ("SWITCH" if pending else "CLOSE", "")}
+        rows = [labels[r] for r in self.ROWS]
         y = y0 + 130 * unit
         for i, (label, value) in enumerate(rows):
             sel = i == self.row
@@ -335,8 +358,18 @@ class MusicMenu:
                 fm = QFontMetricsF(p.font())
                 vx = box.left() + 220 * unit
                 p.setPen(QColor("#ffffff"))
+                room = box.width() * (0.42 if label == "THEME" else 0.68)
                 p.drawText(QPointF(vx, box.center().y() + fm.ascent() / 2.6),
-                           fm.elidedText(("♪ " if label == "TRACK" else "") + value, Qt.ElideRight, box.width() * 0.68))
+                           fm.elidedText(("♪ " if label == "TRACK" else "") + value, Qt.ElideRight, room))
+                if label == "THEME":        # the picked theme's colours, as they'll look (not mapped again)
+                    d = 30 * unit
+                    sx = box.right() - 70 * unit - 5 * (d + 8 * unit)
+                    p.save()
+                    p.setPen(QPen(QtGui.QColor(255, 255, 255, 90), 1.5))
+                    for k, rgb in enumerate(brand.swatch(self.themes[self.t])):
+                        p.setBrush(QtGui.QColor(*rgb))
+                        p.drawEllipse(QRectF(sx + k * (d + 8 * unit), box.center().y() - d / 2, d, d))
+                    p.restore()
                 if sel:
                     p.setPen(QColor(YELLOW))
                     p.drawText(QPointF(vx - 40 * unit, box.center().y() + fm.ascent() / 2.6), "◂")
@@ -345,9 +378,13 @@ class MusicMenu:
         p.setFont(font("text", int(26 * unit)))
         p.setPen(QColor(150, 140, 210))
         total = len([o for o in self.options if not o[0].startswith("shuffle")])
-        p.drawText(QPointF(x0 + 60 * unit, y0 + ph - 22 * unit),
-                   f"◂ ▸ change     OK / MENU close     {n_ready} of {total} tracks ready"
-                   + ("" if n_ready >= total else "  (composing in the background)"))
+        if pending:
+            p.setPen(QColor(YELLOW))
+            foot = f"OK: switch to {brand.THEMES[pending].name}  (TV mode restarts on the guide)"
+        else:
+            foot = (f"◂ ▸ change     OK / MENU close     {n_ready} of {total} tracks ready"
+                    + ("" if n_ready >= total else "  (composing in the background)"))
+        p.drawText(QPointF(x0 + 60 * unit, y0 + ph - 22 * unit), foot)
         p.restore()
 
 

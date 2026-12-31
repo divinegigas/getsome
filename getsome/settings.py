@@ -13,6 +13,9 @@ _log = logging.getLogger("getsome.settings")
 DEFAULTS: dict[str, Any] = {
     # The setup window has offered once to add Neon Cable 42 to the app menu
     "menu_offered": False,
+    # The look (brand.THEMES): colours, fonts and backdrops of TV mode and this setup window. Neon Cable 42 only;
+    # changed in Settings → Main → Look or with MENU on the guide channel; takes effect on a restart.
+    "theme": "neon",
     # Start in TV mode instead of the setup screen
     "launch_into_tv": False,
     # mpv hardware decoding. "no" is the safe default; "auto-safe" offloads

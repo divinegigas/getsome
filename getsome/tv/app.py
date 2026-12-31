@@ -1208,8 +1208,29 @@ class TVWindow(QMainWindow):
                     self._pending_music = choice
                     assets_gen.request_track(choice)
         elif action in ("enter", "menu", "quit", "last_channel", "info"):
+            theme = self.music_menu.pending_theme() if action in ("enter", "menu") else None
             self.music_menu.close()
+            if theme:
+                self._switch_theme(theme)
         self.video.update()
+
+    def _switch_theme(self, theme: str) -> None:
+        """OK on the guide menu's THEME row: save the pick and restart TV mode on this channel (the guide) in
+        the new look. Colours and fonts are set when the program starts (brand.py), so a restart is how a
+        theme comes on: a moment of static, like an update. Only this computer's look changes (a cable box
+        has its own pick, on its own guide)."""
+        from .. import brand
+
+        s = settings.load()
+        s["theme"] = self.settings["theme"] = theme
+        settings.save(s)
+        _log.info("theme changed to %s: restarting TV mode", theme)
+        self.state.banner_info = {"header": f"SWITCHING TO {brand.THEMES[theme].name.upper()}  ·  BACK IN A MOMENT"}
+        self.state.banner_fade.show(3.0)
+        ch = self.channels[self.index] if self.channels else None
+        self.restart_args = ["tv"] + (["--channel", str(ch.number)] if ch else []) + (
+            ["--windowed"] if self.windowed else [])
+        QTimer.singleShot(1200, self.close)
 
     def _open_menu(self) -> None:
         if self.state.guide:
@@ -2274,7 +2295,7 @@ def run_tv(windowed: bool = False, start_channel: int | None = None) -> int:
         for ms in (300, 1200, 3000, 6000):
             QTimer.singleShot(ms, _front)
     rc = app.exec()
-    if getattr(win, "restart_args", None):          # a cable box updated itself: start the new version
+    if getattr(win, "restart_args", None):          # a cable box updated itself, or a new theme: start afresh
         from .. import updater
 
         updater.restart(win.restart_args)

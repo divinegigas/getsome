@@ -48,8 +48,12 @@ scheduling and playback engine and adding a proper GUI and polish.
 ## Hard rules
 - **Never modify FS42 core.** All FS42 access goes through `getsome/fs42.py` (queries) and `station_42.py` subprocesses (builds). If FS42 lacks something, work around it on our side and document it in HANDOFF.md.
 - **Never reproduce copyrighted works**: no melodies from game or film soundtracks, no logos or characters. Music, visuals and jingles are original and generated in code (`synth.py`, `music.py`, `assets_gen.py`, `tv/bumpers.py`).
-- **Fonts**: bundled SIL OFL only (Monoton, Tilt Neon; XCable: Limelight, Playfair Display), with their OFL
-  texts. Assets are generated, never downloaded at runtime.
+- **Fonts**: bundled SIL OFL only (Monoton, Tilt Neon; XCable / Gold Club: Limelight, Playfair Display; the other
+  themes: VT323, Orbitron, Exo 2, Metal Mania, Oswald, Bungee, Righteous, Bangers), with their OFL texts. Assets are
+  generated, never downloaded at runtime.
+- **Themes** (owner, 31 Dec; `brand.THEMES`, Settings → Main → Look or MENU on the guide; Neon only): draw in the
+  neon palette with `brand.QColor` / `restyle()` (every inline stylesheet too) and fonts through `overlays.font()`,
+  never a raw `QtGui.QColor` for themed things, and every theme follows. Check new screens in a couple of themes.
 - **Two editions, one codebase** (`paths.XCABLE`): `./getsome.sh` = Neon Cable 42; `./xcable.sh` sets
   `GETSOME_EDITION=xcable` = **XCable**, a separate install for a separate library: own data/config folders
   (`~/.local/share/xcable`, `~/.config/xcable`), app-menu id, Steam shortcut, head-end ports 4252/4253;
@@ -89,7 +93,7 @@ sudo dnf install mpv-libs ffmpeg-free python3     # Fedora
 ```
 getsome/__main__.py      CLI
 getsome/paths.py         XDG locations, edition switch (APP_NAME / APP_SLUG / LAUNCHER / XCABLE)
-getsome/brand.py         per-edition look: palette-mapping QColor, restyle() for stylesheets, font files
+getsome/brand.py         themes (and XCable's look): palette-mapping QColor, restyle() for stylesheets, fonts, motifs
 getsome/fs42.py          FS42 adapter (channels, segment_at, programmes, titles, builds)
 getsome/model.py         Channel / ShowRef / Block (time blocks) / templates; channels.json
 getsome/channel_writer.py  Channel -> plan (tags) -> FS42 conf with hourly slots + symlink folders
@@ -133,7 +137,7 @@ getsome/synth.py, music.py   synthesizer + composer (10 original guide tracks)
 getsome/beds.py          short original beds: jrpg, metal, rock, punk, reggae, ska (cards, ads, intermissions)
 getsome/gui/             setup window (theme, main_window, channel_editor, schedule_editor, dialogs, headend_tab, workers)
 packaging/               build_appimage.sh, AppRun, excludelist (AppImage build); .github/workflows/appimage.yml publishes
-getsome/tv/              TV mode (app, mpv_widget, overlays, bumpers, intermissions, ads_paint, art_paint, guide, menu, ondemand, musicdemand, bookdemand, visualizers, vacuumchannel, newschannel, awake, hiss, keys, gamepad)
+getsome/tv/              TV mode (app, mpv_widget, overlays, backdrops (theme backdrops), bumpers, intermissions, ads_paint, art_paint, guide, menu, ondemand, musicdemand, bookdemand, visualizers, vacuumchannel, newschannel, awake, hiss, keys, gamepad)
 ```
 
 ## Owner's setup

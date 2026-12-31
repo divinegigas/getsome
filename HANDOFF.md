@@ -728,6 +728,43 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
 
+## Themes (31 Dec, owner's request)
+Owner: "what if we added a theme menu. and give it 4 or 5 themes. maybe we should be able to swap them in options on
+channel 5 or in the back end settings", then "one should be matrix inspired. maybe a space one, maybe a black and red
+one, maybe one called ArloTV. maybe one or two more you think would be cool".
+- **Seven themes** (`brand.THEMES`, in menu order): **Neon Cable** (the default, unchanged), **Code Rain** (green
+  phosphor on black, falling code behind the guide and setup window; VT323), **Deep Space** (navy-black, ice blue,
+  violet nebula, starfield, a ringed planet in place of the setup window's sun; Orbitron + Exo 2), **Blood Moon**
+  (black, crimson, bone white; Metal Mania + Oswald), **ArloTV** (hot orange, teal and cream on dark brown, the guide
+  header says "ARLOTV · YOUR CHANNEL LINEUP"; Bungee + Righteous), **Gold Club** (XCable's black and gold, Limelight
+  + Playfair) and **Toxic** (slime green and purple; Bangers + Oswald). All new fonts SIL OFL, bundled with licences.
+- **How it works:** nothing in the drawing code changed colour. `brand.py` was already the one place every colour
+  goes through (`brand.QColor`, `restyle()`) for XCable; a theme is now a map function (neon roles by hue: pink =
+  main accent, cyan = second accent, violet/navy = darks, yellow = warm, plus greys, greens, reds), two fonts, a
+  backdrop motif (`grid` = sun + neon grid, `rain`, `stars`: `tv/backdrops.py`), an optional station name for the
+  guide header, and a text-size factor for tall fonts. `overlays.font()` looks the font up from `brand.ACTIVE` each
+  time. Gold Club's map is XCable's old function, untouched (a test pins its values).
+- **Where you pick it:** Settings → Main → **Look** (name, five colour dots, one line on it; Save asks to restart the
+  setup window, closing TV mode if it's open, or it comes on at the next start) and **MENU on the guide** (title now
+  GUIDE OPTIONS; THEME row with ◂ ▸ and colour dots, OK switches: banner "SWITCHING TO …", then TV mode restarts on
+  the guide through the box-update restart path, `restart_args`). Expiry or BACK forgets an unswitched pick.
+  Settings key `theme` (default `neon`); `GETSOME_THEME` overrides it (screenshots, tests).
+- **Why a restart:** module constants all over the drawing code hold colours mapped at import, so the theme is read
+  once at start (`brand.chosen()`). A live switch would mean rebuilding every constant.
+- **Head vs box:** settings are per computer, so each box has its own theme, picked on its own guide. The head-end
+  doesn't push it.
+- **Kept as they were:** XCable (always Gold Club, no theme row or Look section: "XCable isn't changed unless
+  asked"); the app icon and Steam art (`brand.edition_look()`, so they stay recognisable). On Demand's made-up
+  posters use the theme's font and colours when they're made (already-made ones stay).
+- Small fixes found on the way: four inline stylesheets weren't run through `restyle()` (setup window's "CHANNEL
+  SETUP", head-end box rows, schedule legend swatches, build step label), so they showed neon colours in XCable.
+- **Tested in the sandbox** (`tests/test_themes.py`, 17 tests): every theme's fonts and licences bundled, Neon is
+  identity and Gold Club equals XCable's old values, each theme keeps backgrounds dark, white text light and dim
+  hints readable, the pick from settings / fallback / XCable forced to Gold Club, `edition_look()`, the guide menu's
+  THEME row (cycle, pending pick, forgotten on reopen, none in XCable), menu and backdrops paint. Screenshots of the
+  guide (with the menu open) and the setup window in each theme. **Not tested:** TV mode itself (no python-mpv in the
+  sandbox), so not the restart from the guide on a real PC or box; the AppImage picking up the new fonts.
+
 ## Head-end / Cable box tab, box updates and the Settings tidy-up (31 Dec, owner's request)
 Owner: "improve the setup menu a little, clean up redundancies and make it more organized … the head unit/cable box
 should have its own tab. And in that tab either having head unit or cable box ticked should show different

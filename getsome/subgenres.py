@@ -23,7 +23,7 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = 1           # bump when the rules change (part of the On Demand catalog key)
+VERSION = 2           # bump when the rules change (part of the On Demand catalog key); 2: Sports from the genre
 MIN_ROW = 5           # a sub-genre gets its own row of posters on the home screen with this many titles...
 MIN_SHELF = 3         # ...and a tile in "More genres" with this many
 
@@ -44,7 +44,9 @@ _GENRE_ALIASES = {
     "suspense": ["thriller"], "martial arts": ["martial arts", "action"], "anime": ["anime", "animation"],
     "animated": ["animation"], "sitcom": ["comedy", "sitcom"], "biography": ["biography", "history"],
     "film noir": ["crime", "film noir"], "superhero": ["superhero", "action"], "sport": ["sport"],
-    "sports": ["sport"], "reality tv": ["reality"], "talk show": ["talk"], "game show": ["game show"],
+    "sports": ["sport"], "sports film": ["sport"], "sports drama": ["sport", "drama"],
+    "sports documentary": ["sport", "documentary"], "motorsport": ["sport"], "motorsports": ["sport"],
+    "reality tv": ["reality"], "talk show": ["talk"], "game show": ["game show"],
 }
 
 
@@ -66,6 +68,7 @@ class Rule:
     words: tuple = ()               # a tag/keyword (or, with no tags, the plot) holding one of these phrases
     plot_words: tuple = ()          # stricter phrases for the plot fallback (default: words)
     no_genres: tuple = ()           # none of these genres
+    genre_match: tuple = ()         # a title with one of these genres counts whatever its tags or plot say
     kind: str = ""                  # "movie" / "show" / "" for both
     anime: bool | None = None       # True: anime only; False: not anime
 
@@ -153,7 +156,7 @@ RULES: tuple[Rule, ...] = (
     R("Robots and mecha", words=("robot", "robots", "mecha", "giant robot", "android", "cyborg",
                                  "artificial intelligence", "a i"),
       plot_words=("robot", "robots", "mecha", "android", "cyborg", "artificial intelligence")),
-    R("Sports", words=("sport", "sports", "football", "boxing", "baseball", "basketball", "ice hockey", "hockey",
+    R("Sports", genre_match=("sport",), words=("sport", "sports", "football", "boxing", "baseball", "basketball", "ice hockey", "hockey",
                        "soccer", "racing", "car racing", "wrestling", "volleyball", "tennis", "golf"),
       plot_words=("football", "boxing", "baseball", "basketball", "hockey", "soccer", "racing", "wrestling",
                   "volleyball", "championship")),
@@ -190,6 +193,16 @@ RULES: tuple[Rule, ...] = (
 )
 
 NAMES: tuple[str, ...] = tuple(r.name for r in RULES)
+
+# Sports always gets its own section in On Demand (owner, 1 Jan), even with one title: every title whose
+# genre says Sport or Sports (TMM/TVDB/IMDb spellings) plus those whose tags or plot are about a sport.
+SPORTS = "Sports"
+
+
+def is_sport_genre(genre: str) -> bool:
+    """True for a raw genre tag like "Sport", "Sports" or "Sports Film": those titles are in the one Sports
+    section, so On Demand doesn't add a second row under the raw name."""
+    return _GENRE_ALIASES.get(norm(genre)) is not None and "sport" in _GENRE_ALIASES[norm(genre)]
 
 
 def is_anime(item: dict) -> bool:
@@ -231,6 +244,9 @@ def classify(item: dict) -> list[str]:
         if r.any_genres and not any(x in g for x in r.any_genres):
             continue
         if r.no_genres and any(x in g for x in r.no_genres):
+            continue
+        if r.genre_match and any(x in g for x in r.genre_match):
+            out.append(r.name)
             continue
         if r.words:
             if tags:

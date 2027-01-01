@@ -426,12 +426,25 @@ class OnDemand:
             rows.append(self._posters("TV shows", shows))
         if movies:
             rows.append(self._posters("Movies", movies))
-        counts = collections.Counter(g for i in items for g in (i.get("genres") or [])[:3])
+        counts = collections.Counter(g for i in items for g in (i.get("genres") or [])[:3]
+                                     if not subgenres.is_sport_genre(g))
+        genre_rows = []
         for g, n in counts.most_common(14):
             if n < 4:
                 break
-            rows.append(self._posters(g, (i for i in items if g in (i.get("genres") or [])[:3])))
+            genre_rows.append(self._posters(g, (i for i in items if g in (i.get("genres") or [])[:3])))
+        rows += self._with_sports(genre_rows, items)
         return rows
+
+    def _with_sports(self, genre_rows: list[dict], items: list[dict]) -> list[dict]:
+        """The genre rows with the Sports row slotted in by size (bigger rows first), whenever at least
+        one title is a sports title (owner, 1 Jan: Sports always has its own section)."""
+        sport = [i for i in items if subgenres.SPORTS in (i.get("subgenres") or [])]
+        if not sport:
+            return genre_rows
+        row = self._posters(subgenres.SPORTS, sport)
+        at = next((k for k, r in enumerate(genre_rows) if len(r["entries"]) < len(sport)), len(genre_rows))
+        return genre_rows[:at] + [row] + genre_rows[at:]
 
     def _unwatched(self, it: dict) -> bool:
         if it["kind"] == "movie":
@@ -457,12 +470,15 @@ class OnDemand:
             groups = sorted(((k, v) for k, v in sets.items() if len(v) >= 2), key=lambda kv: _sort_key(kv[0]))
             if groups:
                 rows.append(self._shelf("Collections", groups, by_year=True))
-        counts = collections.Counter(g for i in mine for g in i.get("genres") or [])
+        counts = collections.Counter(g for i in mine for g in i.get("genres") or [] if not subgenres.is_sport_genre(g))
+        genre_rows = []
         for g, n in counts.most_common(8):
             if n < 4:
                 break
-            rows.append(self._posters(g, (i for i in mine if g in (i.get("genres") or []))))
+            genre_rows.append(self._posters(g, (i for i in mine if g in (i.get("genres") or []))))
+        rows += self._with_sports(genre_rows, mine)
         sub = subgenres.counts(mine)
+        sub.pop(subgenres.SPORTS, None)          # already its own row above
         big = [n for n, c in sorted(sub.items(), key=lambda kv: (-kv[1], kv[0])) if c >= subgenres.MIN_ROW][:16]
         for name in big:
             rows.append(self._posters(name, (i for i in mine if name in (i.get("subgenres") or []))))

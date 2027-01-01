@@ -1010,6 +1010,13 @@ list in setup: Settings → On Demand → "Sort titles…" (`gui/subgenre_dialog
 `subgenres.VERSION` (part of the catalog key). How well the rules fit the owner's real library is unchecked: it
 depends on whether their NFOs carry tags; if they don't, a TinyMediaManager rescrape with keywords-as-tags helps.
 
+**Sports** (owner, 1 Jan: "we need a sports genre in the on demand sections"; `subgenres.VERSION` 2): a title is
+Sports when its NFO genre says Sport / Sports / Sports Film / Motorsport (`Rule.genre_match`, whatever its tags say),
+or its tags (plot, with no tags) name a sport, as before. Home, Movies and TV shows always get one "Sports" row when
+at least one title is Sports (not only at 5+), slotted among the genre rows by size (`OnDemand._with_sports`); raw
+"Sport"/"Sports" genre rows are folded into it and it isn't repeated as a sub-genre row or "More genres" tile.
+"Sort titles…" can take a title out of Sports. Tests: `tests/test_ondemand_browse.py` (Sports section).
+
 **Catalog** (`ondemand.CATALOG_VERSION` 2, so it rebuilds once): items gain `tags`, `country`, `studio` (films
 too), `collection`, `cast` (top 15 by NFO `<order>`: name, role, local `photo`, `photo_url` = an https `<thumb>`
 from the NFO, which is never opened by itself), `channels` ([number, name]), `subgenres`, `subgenres_auto`.

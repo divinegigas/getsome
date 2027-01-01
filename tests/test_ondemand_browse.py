@@ -312,3 +312,88 @@ def test_unreachable_site_saves_nothing_so_it_can_ask_again(env, monkeypatch):
         actors.fetch("Lead Star", tok)
     assert actors.cached_info("Lead Star") == {}
     assert "failed" in (env / "data" / "logs" / "actor_fetch.log").read_text()
+
+
+# ------------------------------------------------------------------ Sports (owner, 1 Jan)
+
+def test_sport_genre_alone_makes_a_sports_title():
+    # TVDB/IMDb write "Sport", others "Sports"; the tags may say nothing about a sport
+    game = item("s:/game", kind="show", genres=["Sport"], tags=["live broadcast"])
+    doc = item("m:/doc", genres=["Documentary", "Sports"])
+    film = item("m:/film", genres=["Drama"], tags=["ice hockey", "underdog"])
+    plot = item("m:/plot", genres=["Drama"], plot="A washed-up boxer gets one last shot at the championship.")
+    other = item("m:/other", genres=["Drama"], tags=["family"])
+    for it in (game, doc, film, plot):
+        assert subgenres.SPORTS in subgenres.classify(it), it["id"]
+    assert subgenres.SPORTS not in subgenres.classify(other)
+    assert "Documentaries" in subgenres.classify(doc)
+
+
+def test_raw_sport_genre_names_fold_into_sports():
+    for g in ("Sport", "Sports", "sports film", "Sports Drama", "Motorsport"):
+        assert subgenres.is_sport_genre(g), g
+    for g in ("Drama", "Action", "Sci-Fi & Fantasy", ""):
+        assert not subgenres.is_sport_genre(g), g
+
+
+def _rows_helper():
+    pytest.importorskip("PySide6")
+    from getsome.tv.ondemand import OnDemand
+
+    class Stub:
+        _posters = staticmethod(OnDemand._posters)
+        _shelf = staticmethod(OnDemand._shelf)
+        _with_sports = OnDemand._with_sports
+        _home_rows = OnDemand._home_rows
+        _kind_rows = OnDemand._kind_rows
+        _unwatched = OnDemand._unwatched
+
+        def __init__(self):
+            self.history = type("H", (), {"files": {}, "items": {}})()
+
+        def _continue_rows(self, items, kind=""):
+            return []
+
+    return Stub()
+
+
+def _catalog():
+    items = [item(f"m:/drama{n}", genres=["Drama"], tags=["family"]) for n in range(6)]
+    items += [item("m:/boxing", genres=["Drama", "Sport"], tags=["boxing"]),
+              item("s:/league", kind="show", genres=["Sports"])]
+    for i in items:
+        i["path"] = i["id"][2:]
+    subgenres.apply(items)
+    return items
+
+
+def test_sports_is_its_own_row_on_every_page(env):
+    od = _rows_helper()
+    items = _catalog()
+    for rows in (od._home_rows(items), od._kind_rows(items, "movie"), od._kind_rows(items, "show")):
+        titles = [r["title"] for r in rows]
+        assert titles.count("Sports") == 1, titles
+        assert "Sport" not in titles
+    home = {r["title"]: r for r in od._home_rows(items)}
+    assert {e["item"]["id"] for e in home["Sports"]["entries"]} == {"m:/boxing", "s:/league"}
+    films = {r["title"]: r for r in od._kind_rows(items, "movie")}
+    assert [e["item"]["id"] for e in films["Sports"]["entries"]] == ["m:/boxing"]
+    # bigger genre rows stay above the small Sports row
+    titles = [r["title"] for r in od._home_rows(items)]
+    assert titles.index("Drama") < titles.index("Sports")
+
+
+def test_no_sports_row_without_sports_titles(env):
+    od = _rows_helper()
+    items = [item(f"m:/drama{n}", genres=["Drama"]) for n in range(6)]
+    subgenres.apply(items)
+    assert "Sports" not in [r["title"] for r in od._home_rows(items)]
+
+
+def test_owner_can_take_a_title_out_of_sports(env):
+    od = _rows_helper()
+    items = _catalog()
+    subgenres.set_override("m:/boxing", ["Romantic dramas"])
+    subgenres.apply(items)
+    films = [r["title"] for r in od._kind_rows(items, "movie")]
+    assert "Sports" not in films

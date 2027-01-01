@@ -255,7 +255,7 @@ class MainWindow(QMainWindow):
             for ch in self.channels:
                 f = fresh.get(ch.name)
                 if ch.name in names and f is not None:
-                    ch.built_hash, ch.built_name = f.built_hash, f.built_name
+                    ch.built_hash, ch.built_name, ch.built_films = f.built_hash, f.built_name, f.built_films
                     for mine, theirs in zip(ch.all_show_refs(), f.all_show_refs()):
                         mine.start_pending = theirs.start_pending
         self._upkeep_note = f"\nUpdated schedules: {', '.join(names)}" if names else ""
@@ -363,7 +363,7 @@ class MainWindow(QMainWindow):
             return ("no movies" if ch.kind == model.MOVIES else "no shows"), theme.DIM
         if not ch.built_hash:
             return "not built", theme.SUN
-        if channel_writer.preview_hash(ch) != ch.built_hash or any(s.start_pending for s in ch.all_show_refs()):
+        if channel_writer.needs_build(ch) or any(s.start_pending for s in ch.all_show_refs()):
             return "needs build", theme.SUN
         return ("on the air" if self.mode == CURRENT else "built"), "#7cff4f"
 

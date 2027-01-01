@@ -456,6 +456,27 @@ def preview_hash(ch: model.Channel) -> str | None:
         return None
 
 
+def films_signature(ch: model.Channel) -> str:
+    """Signature of every film on the channel (its own list and its time blocks'). The FS42 conf only
+    names the film link folders, so adding or removing films doesn't change preview_hash: this does."""
+    films = sorted(set(ch.movies) | {m for b in ch.blocks for m in b.movies})
+    if not films:
+        return ""
+    return hashlib.sha1("\n".join(films).encode()).hexdigest()[:16]
+
+
+def needs_build(ch: model.Channel) -> bool:
+    """A built channel whose settings or film list changed since its last build."""
+    if preview_hash(ch) != ch.built_hash:
+        return True
+    if ch.built_films is None:
+        # built before film lists were kept: take today's list as the built one, so the next
+        # film added or removed shows "needs build" (saved with the channel list)
+        ch.built_films = films_signature(ch)
+        return False
+    return films_signature(ch) != ch.built_films
+
+
 def check_number(ch: model.Channel, channels: list[model.Channel]) -> None:
     for other in channels:
         if other is not ch and other.number == ch.number and slug(other.name) != slug(ch.name):

@@ -377,6 +377,7 @@ def build_channel(ch: model.Channel, log: Log = print, step: Callable[[str], Non
                 log(f"  {show.title}: next up {Path(airing).stem.split(' - ')[-1]}")
     ch.built_hash = new_hash
     ch.built_name = ch.name
+    ch.built_films = cw.films_signature(ch)
     step("done")
 
 

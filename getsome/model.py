@@ -193,6 +193,7 @@ class Channel:
     free_to: int = 6                    # ...until this hour (may be after midnight)
     built_hash: str | None = None       # hash of the FS42 conf last built
     built_name: str | None = None       # name it was built under (to clean up after a rename)
+    built_films: str | None = None      # film list signature at the last build (None: built before this was kept)
 
     @property
     def has_base_content(self) -> bool:

@@ -269,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
             state = f"scheduled until {end:%a %d %b %H:%M}" if end else "not built"
             if c.built_hash and (end is None or end < dt.datetime.now()):
                 state = "schedule ended (run: getsome upkeep)"
-            if c.built_hash and channel_writer.preview_hash(c) != c.built_hash:
+            if c.built_hash and channel_writer.needs_build(c):
                 state += " (changed - needs build)"
             dup = "   <- duplicate number" if numbers.count(c.number) > 1 else ""
             print(f"{c.number:>4}  {c.name:<24} {c.mode:<10} {c.content_text:>10}  {state}{dup}")

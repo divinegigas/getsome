@@ -728,6 +728,18 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
 
+## Promos name the channel, not its number (1 Jan, owner's request)
+Owner: "It will say only on channel 7 or coming up on 35. I would rather it say coming up on startrekTV or whatever
+iv named the channel". `overlays.channel_words(number)` = the channel's name from setup in capitals, or "CHANNEL 7"
+when it has none; TV mode fills the names in from its channel list (`_channel_list` → `set_channel_names`, so a cable
+box uses the head-end's names). Used everywhere a card named a channel by number: promos ("COMING UP ON …", "ONLY
+ON …" when the show isn't on again in 12 h, which said the station name before), tonight / coming-up lineups, trivia
+and on-this-day corners, art spotlights / stills / walls, film "coming up" cards, the UP NEXT bumpers' when line,
+the intermission's "departs" line. The station ident keeps its big number and now has the channel's name under it
+(as the art ident already did). Long names shrink to fit. The channel apps' own screens (VacuumTube, RetroDECK,
+Steam, news) keep "CHANNEL N · name". Nothing is baked in: promos built before this update change too.
+Tested: `tests/test_themes.py::test_promos_name_the_channel_not_its_number` (names, fallback, the cards' text).
+
 ## Themes (31 Dec, owner's request)
 Owner: "what if we added a theme menu. and give it 4 or 5 themes. maybe we should be able to swap them in options on
 channel 5 or in the back end settings", then "one should be matrix inspired. maybe a space one, maybe a black and red

@@ -43,7 +43,7 @@ from .retrochannel import RetroChannel
 from .steamchannel import SteamChannel
 from .vacuumchannel import VacuumChannel
 from .newschannel import NewsChannel, Prefetcher
-from .overlays import OverlayRenderer, OverlayState, load_fonts
+from .overlays import OverlayRenderer, OverlayState, channel_words, load_fonts
 from .sidepanel import SidePanel
 
 _log = logging.getLogger("getsome.tv")
@@ -925,7 +925,7 @@ class TVWindow(QMainWindow):
                 info["promo"] = ads.promo_for(seg.path)
             tag = info["promo"].get("tag", "")
 
-            def find_when(info=info, name=ch.name, tag=tag, after=seg.ends_at):
+            def find_when(info=info, name=ch.name, number=ch.number, tag=tag, after=seg.ends_at):
                 # the next time this show airs on the channel (looked up off the GUI thread)
                 try:
                     for prog in fs42.programmes(name, after, after + dt.timedelta(hours=12), limit=80):
@@ -938,9 +938,9 @@ class TVWindow(QMainWindow):
                                 "TODAY" if prog.start.date() == dt.date.today() else "TOMORROW")
                             info["when"] = f"{day} AT {prog.start.strftime('%-I:%M %p')}"
                             return
-                    info["when"] = f"ONLY ON {brand.station_name().upper()}"
+                    info["when"] = f"ONLY ON {channel_words(number) or brand.station_name().upper()}"
                 except Exception:
-                    info["when"] = f"ONLY ON {brand.station_name().upper()}"
+                    info["when"] = f"ONLY ON {channel_words(number) or brand.station_name().upper()}"
 
             threading.Thread(target=find_when, daemon=True).start()
         elif kind in ("brb", "back"):
@@ -1811,6 +1811,9 @@ class TVWindow(QMainWindow):
                 chans.append(fs42.Channel(n, feed.short, NEWS_TYPE))
                 self.news_feeds[n] = feed
         chans.sort(key=lambda c: c.number)
+        from . import overlays
+
+        overlays.set_channel_names({c.number: c.name for c in chans})   # promos say "ON STAR TREK TV", not "ON 7"
         # the guide lists the real channels and the news channels (as "live")
         listed = sorted(real + [c for c in chans if c.network_type == NEWS_TYPE], key=lambda c: c.number)
         return chans, listed

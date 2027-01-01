@@ -19,7 +19,7 @@ from ..brand import QColor
 
 from .. import brand, paths  # noqa: E402
 from .ads_paint import _ease, _fit, _image, _text
-from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
+from .overlays import CYAN, PINK, YELLOW, _chrome_text, channel_words, draw_neon, font
 
 BG = QColor(6, 0, 20)
 
@@ -126,7 +126,7 @@ def upnext_art(p: QPainter, w: int, h: int, info: dict, t: float, dur: float) ->
         _text(p, info["episode"], _fit(info["episode"], "text", int(46 * unit), w * 0.5), x0, y, QColor(YELLOW),
               align="l")
         y += 64 * unit
-    when = "  ·  ".join(b for b in (info.get("start", ""), f"CHANNEL {info.get('channel', '')}") if b)
+    when = "  ·  ".join(b for b in (info.get("start", ""), channel_words(info.get('channel', ''))) if b)
     if t > 1.8:
         _text(p, when, int(40 * unit), x0, y, QColor(CYAN), align="l")
     still = art.get("still") or (art.get("thumbs") or [("", "")])[0][0]
@@ -161,7 +161,7 @@ def sting_art(p: QPainter, w: int, h: int, info: dict, t: float, dur: float) -> 
         logo_or_title(p, art.get("logo", ""), title, w / 2, h * 0.50, w * 0.70, h * 0.32, t / 0.8)
     else:
         draw_neon(p, "STAY TUNED", "numbers", int(120 * unit), PINK, w / 2, h * 0.42, "cm")
-    _text(p, f"CHANNEL {info.get('channel', '')}", int(34 * unit), w / 2, h * 0.88, QColor(PINK))
+    _text(p, channel_words(info.get('channel', '')), int(34 * unit), w / 2, h * 0.88, QColor(PINK))
 
 
 # --------------------------------------------------------------------------- cards
@@ -182,10 +182,10 @@ def spotlight(p: QPainter, w: int, h: int, info: dict, t: float, dur: float) -> 
         bar = QRectF(w * 0.5 - w * 0.36 * k, h * 0.72, w * 0.72 * k, 96 * unit)
         p.fillRect(bar, QColor(255, 43, 214, 210))
         if k > 0.95:
-            line = (info.get("when") or "").upper() or f"ONLY ON CHANNEL {info.get('channel', '')}"
+            line = (info.get("when") or "").upper() or f"ONLY ON {channel_words(info.get('channel', ''))}"
             _text(p, line, _fit(line, "numbers", int(56 * unit), bar.width() * 0.9), w / 2,
                   bar.center().y() + 20 * unit, QColor("#ffffff"), "numbers", outline=None)
-    _text(p, f"CHANNEL {info.get('channel', '')}  ·  {brand.station_name().upper()}", int(30 * unit), w / 2, h * 0.94, QColor(CYAN))
+    _text(p, f"{channel_words(info.get('channel', ''))}  ·  {brand.station_name().upper()}", int(30 * unit), w / 2, h * 0.94, QColor(CYAN))
 
 
 def stills(p: QPainter, w: int, h: int, info: dict, t: float, dur: float) -> None:
@@ -226,7 +226,7 @@ def stills(p: QPainter, w: int, h: int, info: dict, t: float, dur: float) -> Non
         if label:
             px = _fit(label, "text", int(32 * unit), fw)
             _text(p, label, px, x + fw / 2, r.bottom() + 46 * unit, QColor(YELLOW))
-    when = (info.get("when") or "").upper() or f"MORE {info.get('title', '').upper()} ON CHANNEL {info.get('channel', '')}"
+    when = (info.get("when") or "").upper() or f"MORE {info.get('title', '').upper()} ON {channel_words(info.get('channel', ''))}"
     if t > 1.0:
         _text(p, when, _fit(when, "numbers", int(54 * unit), w * 0.86), w / 2, h * 0.90, QColor(CYAN), "numbers")
 
@@ -326,7 +326,7 @@ def _film_coming(p: QPainter, w: int, h: int, card: dict, t: float) -> None:
             left = img_r.right() + w * 0.04
     text_w = w * 0.94 - left
     first = card.get("when", "").startswith("NEXT")
-    _text(p, ("COMING UP NEXT ON CHANNEL " if first else "COMING UP ON CHANNEL ") + str(card.get("channel", "")),
+    _text(p, ("COMING UP NEXT ON " if first else "COMING UP ON ") + channel_words(card.get("channel", "")),
           int(34 * unit), left, h * 0.18, QColor(PINK), align="l")
     r = logo_or_title(p, art.get("logo", ""), card.get("title", ""), left, h * 0.29, text_w, h * 0.17,
                       t / 0.8, align="l")

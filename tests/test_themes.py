@@ -228,3 +228,41 @@ def test_slates_are_remade_only_when_the_theme_changes(env, monkeypatch):
     assets_gen.ensure_runtime_assets()
     assert sorted(made) == sorted(["signoff.mp4", *assets_gen.STILLS])   # bars and static stay
     assert not list(assets_gen.runtime_path("").glob(".part-*"))
+
+
+def test_promos_name_the_channel_not_its_number(env, monkeypatch):
+    """Owner, 1 Jan: "coming up on startrekTV or whatever iv named the channel", not "coming up on 35"."""
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from getsome.tv import ads_paint, art_paint, bumpers, overlays
+
+    overlays.load_fonts()
+    overlays.set_channel_names({7: "Sci-Fi Nights", 35: "Saturday Toons", 9: ""})
+    assert overlays.channel_words(7) == "SCI-FI NIGHTS"
+    assert overlays.channel_words("35") == "SATURDAY TOONS"
+    assert overlays.channel_words(9) == "CHANNEL 9"         # no name: the number, as before
+    assert overlays.channel_words(12) == "CHANNEL 12"
+    assert overlays.channel_words("") == ""
+    said = []
+    real = ads_paint._text
+    monkeypatch.setattr(ads_paint, "_text", lambda p, text, *a, **k: (said.append(text), real(p, text, *a, **k))[1])
+    monkeypatch.setattr(art_paint, "_text", lambda p, text, *a, **k: (said.append(text), real(p, text, *a, **k))[1])
+    img = QImage(640, 360, QImage.Format_RGB32)
+    p = QPainter(img)
+    ads_paint.paint(p, 640, 360, {"kind": "promo", "channel": 7, "promo": {"title": "Starlight Patrol", "channel": 35}},
+                    3.0, 8.0)
+    ads_paint.paint(p, 640, 360, {"kind": "lineup", "channel": 7, "progs": []}, 2.0, 6.0)
+    ads_paint.paint(p, 640, 360, {"kind": "id", "channel": 7}, 2.0, 5.0)
+    art_paint.spotlight(p, 640, 360, {"channel": 7, "title": "Starlight Patrol"}, 2.0, 6.0)
+    bumpers.paint_bumper(p, 640, 360, {"style": 1, "title": "Starlight Patrol", "channel": 35, "start": "9:00 PM"},
+                         3.0, 8.0)
+    p.end()
+    assert "COMING UP ON SATURDAY TOONS" in said
+    assert "COMING UP ON SCI-FI NIGHTS" in said or any("SCI-FI NIGHTS" in s for s in said)
+    assert "SCI-FI NIGHTS" in said                           # the ident: its name under the number
+    assert any("ONLY ON SCI-FI NIGHTS" in s or "SCI-FI NIGHTS  ·" in s for s in said)
+    assert not any("CHANNEL 7" in s or "CHANNEL 35" in s for s in said)
+    assert bumpers._when_line({"start": "9:00 PM", "channel": 35}) == "9:00 PM  ·  SATURDAY TOONS"
+    overlays.set_channel_names({})

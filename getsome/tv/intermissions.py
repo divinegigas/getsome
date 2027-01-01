@@ -21,7 +21,7 @@ from PySide6.QtGui import QFontMetricsF, QLinearGradient, QPainter, QPainterPath
 from ..brand import QColor
 
 from .. import brand, paths
-from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
+from .overlays import CYAN, PINK, YELLOW, _chrome_text, channel_words, draw_neon, font
 
 STYLES = 5
 
@@ -258,7 +258,7 @@ def hyperspace(p: QPainter, w: int, h: int, info: dict, t: float, remaining: flo
     tw = QFontMetricsF(font("text", tpx)).horizontalAdvance(title)
     _chrome_text(p, title, tpx, cx - tw / 2, h * 0.80)
     bits = [b for b in (f"DEPARTS {info['start']}" if info.get("start") else "",
-                        f"CHANNEL {info['channel']}" if info.get("channel") else "") if b]
+                        channel_words(info['channel']) if info.get("channel") else "") if b]
     if bits:
         _centred(p, "   ·   ".join(bits), int(36 * unit), cx, h * 0.88, QColor(YELLOW))
     if info.get("later"):

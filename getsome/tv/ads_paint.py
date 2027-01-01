@@ -15,7 +15,7 @@ from PySide6.QtGui import (QFontMetricsF, QImage, QLinearGradient, QPainter, QPa
 from ..brand import QColor
 
 from .. import brand, paths  # noqa: E402
-from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
+from .overlays import CYAN, PINK, YELLOW, _chrome_text, channel_words, draw_neon, font
 
 from collections import OrderedDict
 
@@ -423,6 +423,9 @@ def _station_id(p, w, h, info, t, dur):
     station = brand.station_name().upper()          # the theme's name (Code Rain 42...), not the program's
     tw = QFontMetricsF(font("text", int(70 * unit))).horizontalAdvance(station)
     _chrome_text(p, station, int(70 * unit), w / 2 - tw / 2, h * 0.80)
+    name = channel_words(num)
+    if name and name != f"CHANNEL {num}" and t > 1.2:   # and the channel's own name under it (as the art ident does)
+        _text(p, name, _fit(name, "text", int(44 * unit), w * 0.8), w / 2, h * 0.90, QColor(YELLOW))
 
 
 def _sting(p, w, h, info, t, dur):
@@ -449,7 +452,7 @@ def _sting(p, w, h, info, t, dur):
         _chrome_text(p, title, px, w / 2 - tw / 2, h * 0.56)
     else:
         draw_neon(p, "STAY TUNED", "numbers", int(120 * unit), PINK, w / 2, h * 0.42, "cm")
-    _text(p, f"CHANNEL {info.get('channel', '')}", int(34 * unit), w / 2, h * 0.86, QColor(PINK))
+    _text(p, channel_words(info.get('channel', '')), int(34 * unit), w / 2, h * 0.86, QColor(PINK))
 
 
 def _promo(p, w, h, info, t, dur):
@@ -477,8 +480,8 @@ def _promo(p, w, h, info, t, dur):
         p.drawRect(r)
         left = r.right() + w * 0.04
     text_w = w * 0.94 - left
-    _text(p, "COMING UP ON CHANNEL " + str(pr.get("channel", info.get("channel", ""))), int(36 * unit), left,
-          h * 0.20, QColor(PINK), align="l")
+    on = "COMING UP ON " + channel_words(pr.get("channel", info.get("channel", "")))
+    _text(p, on, _fit(on, "text", int(36 * unit), text_w), left, h * 0.20, QColor(PINK), align="l")
     title = pr.get("title", "")
     px = _fit(title, "text", int(104 * unit), text_w)
     _chrome_text(p, title, px, left, h * 0.32)
@@ -576,15 +579,16 @@ def _trivia(p, w, h, info, t, dur):
         y += px * 1.35
     if info.get("title") and t > 1.5:
         _text(p, "— " + info["title"], int(42 * unit), left, min(h * 0.88, y + 40 * unit), QColor(YELLOW), align="l")
-    _text(p, f"CHANNEL {info.get('channel', '')}", int(34 * unit), w * 0.88, h * 0.95, QColor(PINK))
+    corner = channel_words(info.get('channel', ''))          # a long channel name shrinks to fit the corner
+    _text(p, corner, _fit(corner, "text", int(34 * unit), w * 0.22), w * 0.88, h * 0.95, QColor(PINK))
 
 
 def _lineup(p, w, h, info, t, dur):
     unit = h / 1080
     _card_backdrop(p, w, h, "", t, dur)
     progs = info.get("progs")
-    title = "TONIGHT ON " + str(info.get("channel", "")) if info.get("evening") else \
-        "COMING UP ON " + str(info.get("channel", ""))
+    title = "TONIGHT ON " + channel_words(info.get("channel", "")) if info.get("evening") else \
+        "COMING UP ON " + channel_words(info.get("channel", ""))
     _header(p, w, h, title)
     if progs is None:
         _text(p, "…", int(60 * unit), w / 2, h * 0.5, QColor("#ffffff"))

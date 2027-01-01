@@ -16,7 +16,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from ..brand import QColor
 
-from .overlays import CYAN, PINK, YELLOW, _chrome_text, draw_neon, font
+from .overlays import CYAN, PINK, YELLOW, _chrome_text, channel_words, draw_neon, font
 
 
 def _ease(x: float) -> float:
@@ -57,7 +57,7 @@ def _when_line(info: dict) -> str:
     if info.get("start"):
         bits.append(info["start"])
     if info.get("channel"):
-        bits.append(f"CHANNEL {info['channel']}")
+        bits.append(channel_words(info['channel']))
     return "  ·  ".join(bits)
 
 
@@ -359,4 +359,4 @@ def paint_intermission(p: QPainter, w: int, h: int, info: dict, t: float, remain
     if info.get("later"):
         centred("LATER  ▸  " + info["later"], int(36 * unit), h * 0.80, QColor(CYAN))
     if info.get("channel"):
-        centred(f"CHANNEL {info['channel']}", int(30 * unit), h * 0.88, QColor(PINK))
+        centred(channel_words(info['channel']), int(30 * unit), h * 0.88, QColor(PINK))

@@ -24,6 +24,27 @@ YELLOW = QColor(255, 230, 0)
 
 _families: dict[str, str] = {}      # font file -> its family name, once loaded
 
+# --------------------------------------------------------------------------- channel names on screen
+
+_channel_names: dict[int, str] = {}   # number -> the name given to the channel in setup (TV mode fills it in)
+
+
+def set_channel_names(names: dict[int, str]) -> None:
+    _channel_names.clear()
+    _channel_names.update({int(k): v for k, v in names.items() if v})
+
+
+def channel_words(number) -> str:
+    """How promos, bumpers and cards name a channel (owner, 1 Jan: "I would rather it say coming up on startrekTV
+    or whatever iv named the channel"): its name from setup, in capitals, or "CHANNEL 7" when it has none."""
+    try:
+        name = _channel_names.get(int(number), "").strip()
+    except (TypeError, ValueError):
+        name = ""
+    if name:
+        return name.upper()
+    return f"CHANNEL {number}" if str(number).strip() else ""
+
 
 def _family(file: str) -> str:
     fam = _families.get(file)

@@ -70,7 +70,8 @@ from . import EXIT_TO_DESKTOP  # noqa: E402  (re-exported)
 
 
 LINEUP_CHECK_MS = 30_000      # cable box: how often it asks the head-end for its line-up
-REPORT_MS = 30_000            # cable box: how often it tells the head-end what it's on (and hears its status)
+REPORT_MS = 5_000             # cable box: how often the screen notes what it's on; the check-in thread
+                              # (cablebox.start_heartbeat) tells the head-end every 30 s, and at once on a change
 
 
 class TVWindow(QMainWindow):
@@ -112,9 +113,14 @@ class TVWindow(QMainWindow):
             self.lineup_timer = QTimer(self, interval=LINEUP_CHECK_MS, timeout=self._refresh_lineup)
             self.lineup_timer.start()
             # tell the head-end what this box is on, for its Settings → Head-end / Cable box tab (memory only
-            # there: just "now", no history); a worker thread, so a slow head-end never holds the picture
+            # there: just "now", no history). The sending runs on its own thread, so neither a slow head-end nor
+            # a busy screen (On Demand, Music, Audiobooks) can stop the box checking in; this timer only notes
+            # what's on screen and asks for a check-in when that changes
+            from .. import cablebox
+
             self.report_timer = QTimer(self, interval=REPORT_MS, timeout=self._report_to_headend)
             self.report_timer.start()
+            cablebox.start_heartbeat()
             self.report_soon = QTimer(self, singleShot=True, interval=4000, timeout=self._report_to_headend)
             # "Update" pressed for this box on the head-end: this box runs its own updater (see _box_update_tick)
             self.update_timer = QTimer(self, interval=3000, timeout=self._box_update_tick)
@@ -389,10 +395,11 @@ class TVWindow(QMainWindow):
             if busy:
                 if cablebox.update_state != "installed, restarts when On Demand, Music or the app is closed":
                     cablebox.update_state = "installed, restarts when On Demand, Music or the app is closed"
-                    self._report_to_headend()
+                    self._report_to_headend(force=True)
                 return
             st["restarting"] = True
             cablebox.update_state = "restarting"
+            cablebox.stop_heartbeat(wait=0.5)
             try:
                 cablebox.report("tv", timeout=2)
             except Exception:
@@ -437,20 +444,29 @@ class TVWindow(QMainWindow):
     def _report_soon_from_thread(self) -> None:
         from .. import cablebox
 
-        ch = self.channels[self.index] if self.channels else None
-        cablebox.report_in_background(ch.number if ch else None, ch.name if ch else "", "")
+        cablebox.report_now()                  # the update's new state goes with the next check-in, right away
 
-    def _report_to_headend(self) -> None:
-        """Cable box: the channel on screen now (number and name) and which screen, nothing more."""
+    def _screen_name(self) -> str:
+        """Which screen the box is showing, for the head-end's Settings ("" = a channel)."""
+        if self.vod.mode:
+            return "On Demand"
+        svc = self._audio_svc()
+        if svc is not None and svc is self.abk:
+            return "Audiobooks"
+        if svc is not None:
+            return "Music"
+        return "TV guide" if self.state.guide else ""
+
+    def _report_to_headend(self, force: bool = False) -> None:
+        """Cable box: note the channel on screen now (number and name) and which screen, nothing more; the
+        check-in thread sends it (at once when it changed, or when force)."""
         from .. import cablebox
 
         try:
             ch = self.channels[self.index] if self.channels else None
-            screen = ("On Demand" if self.vod.mode else
-                      "Music" if self._audio_svc() is self.mod else
-                      "Audiobooks" if self._audio_svc() is self.abk else
-                      "TV guide" if self.state.guide else "")
-            cablebox.report_in_background(ch.number if ch else None, ch.name if ch else "", screen)
+            now = (ch.number if ch else None, ch.name if ch else "", self._screen_name())
+            if cablebox.set_now_on(*now) or force:
+                cablebox.report_in_background(*now)
         except Exception as e:                 # never let it disturb TV mode
             _log.debug("status report: %s", e)
 
@@ -2246,6 +2262,7 @@ class TVWindow(QMainWindow):
             from .. import cablebox
 
             cablebox.finish()                   # stop copying; the episode copies are deleted
+            cablebox.stop_heartbeat()           # no more check-ins saying "tv" after the "off" below
             try:                                # the head-end's Settings: this box left TV mode
                 cablebox.report("off", timeout=1.5)
             except Exception:

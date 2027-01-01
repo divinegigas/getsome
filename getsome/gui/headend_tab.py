@@ -3,9 +3,10 @@ tab either having head unit or cable box ticked should show different informatio
 
 Three choices for this computer: just this computer, a head-end (shares its channels, headend.py) or a cable
 box (watches a head-end's channels, cablebox.py). Each shows its own page:
-  head-end:  sharing status, Wi-Fi power saving, and every paired cable box with a green / red dot, the channel
-             it's on now and the version it runs (from the sharing service's /api/boxes, this computer only;
-             boxes report every 30 s from TV mode; the service keeps that in memory, never a history)
+  head-end:  sharing status, Wi-Fi power saving, and every paired cable box with a green / purple (On Demand,
+             Music, Audiobooks) / red dot, the channel it's on now and the version it runs (from the sharing
+             service's /api/boxes, this computer only; boxes check in every 30 s from TV mode on their own
+             thread; the service keeps that in memory, never a history)
   cable box: the head-end with its dot, what it's doing (building channels, topping up schedules, updating,
              restarting with new channels) and its version, from the box's own report (cablebox.report)
 The pages refresh every few seconds while the tab is showing, on a worker thread (a slow head-end never
@@ -25,8 +26,10 @@ from ..brand import restyle
 from .. import cablebox, headend, paths, settings
 from .dialogs import button, h2, hint
 
-GREEN, RED, AMBER = "#39ff88", "#ff3b5c", "#ffb000"
-LIVE_SECONDS = 75          # a box heard from this recently is "on" (it checks in every 30 s while watching)
+GREEN, RED, AMBER, PURPLE = "#39ff88", "#ff3b5c", "#ffb000", "#b46bff"
+LIVE_SECONDS = 95          # a box heard from this recently is "on" (it checks in every 30 s while TV mode is open)
+# screens that aren't a channel: the box is on, in its own library (owner, 1 Jan: "maybe it could be purple")
+LIBRARY_SCREENS = ("On Demand", "Music", "Audiobooks")
 REFRESH_MS = 5000
 
 JUST, HEAD, BOX = 0, 1, 2
@@ -73,15 +76,20 @@ def box_line(b: dict) -> tuple[str, str]:
     if not live:
         return RED, f"Off or not connected: {ago_text(ago)}"
     where = b.get("where")
+    screen = b.get("screen") or ""
+    if where == "tv" and screen in LIBRARY_SCREENS:
+        return PURPLE, f"In {screen}" + (f" (from channel {b['channel']})" if b.get("channel") is not None else "")
     if where == "tv" and b.get("channel") is not None:
         on = f"Watching channel {b['channel']}" + (f" · {b['channel_name']}" if b.get("channel_name") else "")
-        if b.get("screen") and b["screen"] not in (b.get("channel_name") or ""):
-            on += f" ({b['screen']})"
+        if screen and screen not in (b.get("channel_name") or ""):
+            on += f" ({screen})"
         return GREEN, on
     if where == "setup":
         return GREEN, "On: its setup window is open"
     if where == "off":
         return GREEN, "On: TV mode closed"
+    if b.get("version"):                  # it has checked in with this version, just not lately with a channel
+        return GREEN, "On"
     return GREEN, "On (update it to see its channel)"
 
 

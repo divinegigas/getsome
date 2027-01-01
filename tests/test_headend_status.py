@@ -276,7 +276,7 @@ def _tv_stub(monkeypatch, busy=False):
         close=lambda: closed.append(True))
     stub._audio_svc = lambda: None
     stub._report_soon_from_thread = lambda: reports.append(True)
-    stub._report_to_headend = lambda: reports.append(True)
+    stub._report_to_headend = lambda force=False: reports.append(True)
     stub._box_update_work = lambda: tvapp.TVWindow._box_update_work(stub)
     monkeypatch.setattr(tvapp.QTimer, "singleShot", staticmethod(lambda ms, fn: fn()))
     return tvapp, stub, closed

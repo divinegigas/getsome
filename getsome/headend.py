@@ -326,7 +326,7 @@ class _Handler(BaseHTTPRequestHandler):
             if len(parts) < 4 or not self._token_ok(parts[2]):
                 return self._json({"error": "not paired"}, 403)
             self.server.seen(self.client_address[0], parts[2])
-            return self._file(unquote(parts[3]))
+            return self._file(unquote(parts[3]), parts[2])
         self._json({"error": "not found"}, 404)
 
     def do_HEAD(self):
@@ -375,7 +375,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"result": result})
         self._json({"error": "not found"}, 404)
 
-    def _file(self, path: str) -> None:
+    def _file(self, path: str, token: str | None = None) -> None:
         if path and not os.path.isabs(path):     # FS42 keeps some paths relative to its work folder
             path = str(paths.fs42_work_dir() / path)
         try:
@@ -422,12 +422,18 @@ class _Handler(BaseHTTPRequestHandler):
             with open(real, "rb") as f:
                 f.seek(start)
                 left = end - start + 1
+                heard = time.monotonic()
                 while left > 0:
                     chunk = f.read(min(1 << 20, left))
                     if not chunk:
                         break
                     self.wfile.write(chunk)
                     left -= len(chunk)
+                    if time.monotonic() - heard >= SEEN_WHILE_STREAMING:
+                        # a box still reading a film (On Demand, one long request) is a box that's on
+                        heard = time.monotonic()
+                        self.server.seen(self.client_address[0], token)
+                        self.server.streaming()
         except (BrokenPipeError, ConnectionResetError):
             pass                     # the box tuned away mid-file: normal
 
@@ -532,6 +538,7 @@ class HeadEnd(ThreadingHTTPServer):
 
 
 REPORT_STALE = 180        # seconds: a report older than this no longer says what a box is on
+SEEN_WHILE_STREAMING = 10  # seconds: how often a box streaming one long file counts as heard from
 
 
 def head_status(server: HeadEnd | None = None) -> dict:
@@ -1035,7 +1042,7 @@ def tailscale() -> dict:
     return found
 
 
-def live_status(timeout: float = 2.0) -> dict | None:
+def live_status(timeout: float = 5.0) -> dict | None:
     """Settings on this computer: {"boxes": [...], "head": {...}} from the running sharing service, or None
     if it isn't answering (an older service without /api/boxes answers None too)."""
     import urllib.request

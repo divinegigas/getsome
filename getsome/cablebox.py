@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -469,24 +470,97 @@ def report(where: str, channel: int | None = None, channel_name: str = "", scree
     return res.get("result") or {}
 
 
+# TV mode's check-ins run on their own thread (owner, 1 Jan: a box in On Demand showed as "Off or not connected"
+# on the head PC). They used to hang off a timer on TV mode's screen thread, so anything that kept that thread
+# busy (On Demand's pages, a long film streaming) could leave the head-end hearing nothing for minutes. Now the
+# screen only says what it's on (set_now_on) and this thread tells the head-end every HEARTBEAT_S seconds,
+# whatever the screen is doing.
+HEARTBEAT_S = 30
+HEARTBEAT_TIMEOUT = 10.0          # a busy Wi-Fi (a film streaming) can make one answer slow: wait for it
+_now_on: dict = {"channel": None, "channel_name": "", "screen": ""}
+_heart: threading.Thread | None = None
+_heart_wake = threading.Event()
+_heart_stop = threading.Event()
+_fails = 0                         # check-ins in a row that didn't reach the head-end (logged, so tv.log shows it)
+
+
+def set_now_on(channel: int | None, channel_name: str = "", screen: str = "") -> bool:
+    """TV mode: what's on screen now (only this; nothing is kept). True if it changed."""
+    new = {"channel": channel, "channel_name": channel_name or "", "screen": screen or ""}
+    changed = new != _now_on
+    _now_on.update(new)
+    return changed
+
+
+def report_now() -> None:
+    """Send a check-in straight away (a new channel, a new update state), from any thread."""
+    _heart_wake.set()
+
+
+def _check_in() -> None:
+    global last_head_status, update_wanted, _fails
+    now = dict(_now_on)
+    try:
+        last_head_status = report("tv", now["channel"], now["channel_name"], now["screen"],
+                                  timeout=HEARTBEAT_TIMEOUT)
+        if last_head_status.get("update_now"):
+            update_wanted = True
+        if _fails >= 2:
+            _log.info("check-ins reach the head-end again")
+        _fails = 0
+    except Exception as e:                      # Unreachable or anything else: never let it stop the thread
+        _fails += 1
+        (_log.info if _fails in (2, 20) else _log.debug)(
+            "check-in with the head-end failed (%d in a row): %s", _fails, e)
+
+
+def start_heartbeat(interval: float = HEARTBEAT_S) -> None:
+    """TV mode on a box: start the check-in thread (once)."""
+    global _heart
+    if not active() or (_heart is not None and _heart.is_alive()):
+        return
+    _heart_stop.clear()
+
+    def loop():
+        while True:
+            _heart_wake.wait(interval)          # a report_now() cuts the wait short; either way the next
+            _heart_wake.clear()                 # check-in comes at most `interval` after the last
+            if _heart_stop.is_set():
+                return
+            _check_in()
+
+    _heart = threading.Thread(target=loop, name="box-check-in", daemon=True)
+    _heart.start()
+
+
+def stop_heartbeat(wait: float = 2.0) -> None:
+    """TV mode closing: stop checking in (it then says "off" itself)."""
+    global _heart
+    _heart_stop.set()
+    _heart_wake.set()
+    if _heart is not None and _heart is not threading.current_thread():
+        _heart.join(wait)
+    _heart = None
+
+
 def report_in_background(channel: int | None, channel_name: str = "", screen: str = "") -> None:
-    """TV mode: report() on a worker thread (never holds the picture); skipped while one is still going."""
+    """TV mode: say what's on now and check in straight away, never holding the picture. With the check-in
+    thread running it does the sending; without it (older callers) a one-off worker thread does."""
     global _report_busy
-    if not active() or _report_busy:
+    set_now_on(channel, channel_name, screen)
+    if not active():
+        return
+    if _heart is not None and _heart.is_alive():
+        report_now()
+        return
+    if _report_busy:
         return
     _report_busy = True
-    import threading
 
     def work():
-        global _report_busy, last_head_status, update_wanted
+        global _report_busy
         try:
-            last_head_status = report("tv", channel, channel_name, screen)
-            if last_head_status.get("update_now"):
-                update_wanted = True
-        except Unreachable as e:
-            _log.debug("status report: %s", e)
-        except Exception as e:                      # never let it disturb TV mode
-            _log.debug("status report failed: %s", e)
+            _check_in()
         finally:
             _report_busy = False
     threading.Thread(target=work, name="box-report", daemon=True).start()

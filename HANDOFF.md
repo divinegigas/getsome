@@ -728,6 +728,31 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
 
+## A box in On Demand stays "on" on the head PC (1 Jan, owner's request)
+Owner: "so when box is in on demand it shows as offline from the head unit. maybe it could be purple or something
+instead of red?", then "alright fix it". The head PC's Head-end / Cable box tab showed a box in On Demand with a red
+dot ("Off or not connected": not heard from for 75 s). What changed:
+- **Check-ins have their own thread** (`cablebox.start_heartbeat`, `HEARTBEAT_S` 30 s, `HEARTBEAT_TIMEOUT` 10 s).
+  They used to be a 30 s `QTimer` on TV mode's screen thread plus a one-off worker (5 s timeout, skipped while the
+  last one was still going), so a busy screen thread or a slow answer over a Wi-Fi busy with a film could leave
+  the head-end hearing nothing for minutes. Now TV mode only notes what's on (`cablebox.set_now_on`, every 5 s via
+  `REPORT_MS`, and `report_now()` / `report_in_background` to send at once when it changes); the thread sends it
+  every 30 s whatever the screen does, and stops before TV mode says "off" (`stop_heartbeat`). Two failed
+  check-ins in a row are logged at info in tv.log ("check-in with the head-end failed …"), and when they come back.
+- **A long film counts as "heard from"** (`headend.SEEN_WHILE_STREAMING` 10 s): On Demand plays a film as one long
+  file request, which used to count only when it started; now the head-end marks the box seen (and itself busy, so
+  its keep-awake holds) every 10 s while the bytes flow. Music and Audiobooks get the same.
+- **Purple for the library screens** (`headend_tab.PURPLE`, `LIBRARY_SCREENS`): "In On Demand (from channel 4)",
+  "In Music …", "In Audiobooks …". Green stays for channels, red only for a box not heard from in `LIVE_SECONDS`
+  (now 95 s, three check-ins). A box heard from lately whose report went stale says plain "On". The tab waits 5 s
+  (was 2 s) for the sharing service before showing every box as unknown.
+- The exact reason the old check-ins stopped on the owner's box wasn't reproduced in the sandbox (no TV mode or
+  Wi-Fi here); the fix covers each way it could happen. If it ever shows red in On Demand again, tv.log on the box
+  now says whether the check-ins failed and why.
+Tested: `tests/test_box_checkins.py` (check-ins keep going with the screen quiet, report_now, one thread, stopped
+stays stopped, an unreachable head-end never stops the thread, a long film keeps the box heard from, purple rows
+(PySide6)).
+
 ## Promos name the channel, not its number (1 Jan, owner's request)
 Owner: "It will say only on channel 7 or coming up on 35. I would rather it say coming up on startrekTV or whatever
 iv named the channel". `overlays.channel_words(number)` = the channel's name from setup in capitals, or "CHANNEL 7"
@@ -809,7 +834,8 @@ every room in the house".
   either off after a question. Refreshes every 5 s, only while showing (the setup window builds hidden copies of
   Settings: those never ask), on a worker thread.
   - Head-end view: this computer's dot + what it's doing, addresses/Tailscale, Keep Wi-Fi awake (as before),
-    then one row per paired box: dot (green = heard from in the last 75 s), "Watching channel N · Name"
+    then one row per paired box: dot (green = heard from in the last 95 s, purple = in On Demand / Music /
+    Audiobooks since 1 Jan), "Watching channel N · Name"
     (or setup window open / TV mode closed / off), version compared with this computer, its update state, and
     **Update** / **Forget** (forget is per box now; "Forget cable boxes" is gone). **Update all boxes** below.
   - Cable box view: the head-end's dot (green sharing, amber building / topping up / updating / restarting with
@@ -824,8 +850,8 @@ every room in the house".
   "off" and "setup" reports carry none, nothing is logged or written. Any token'd request (files too) counts as
   "heard from", so older boxes still get a dot (version unknown). An older head-end answers "unknown call": the box
   view says "Sharing (update the head-end to see what it's doing)".
-- **TV mode on a box** (`tv/app.py`): reports every 30 s (`REPORT_MS`) and 4 s after each tune, on a worker thread
-  (`cablebox.report_in_background`), and "off" when it closes. `activity.py`: `activity.json` in the data folder
+- **TV mode on a box** (`tv/app.py`): checks in every 30 s from its own thread (`cablebox.start_heartbeat`, 1 Jan)
+  and 4 s after each tune or screen change, and "off" when it closes. `activity.py`: `activity.json` in the data folder
   ({what, detail, since, pid}) written by builds (`builder.build`, "2 of 5"), upkeep (`upkeep.run`) and the updater
   (`updater.apply`); a dead pid counts as idle. No content in it.
 - **Box updates, decided behaviour:** the head-end only passes "check now" on; the box runs its own

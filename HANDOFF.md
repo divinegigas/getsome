@@ -728,6 +728,32 @@ the new-episode check, every-episode rotation, schedule upkeep, update button, e
   straight into TV mode.
 - Steam Big Picture / Steam Deck-style living-room polish, building on item 3.
 
+## Shared films air hours apart; deleted films mark "needs build" (1 Jan, owner's request)
+Owner: "i have 2 differnt channels playing shrek 2 30 min apart. its a comedy and a animated film so it should be on
+both, but not at the same time. also when i delete a movie from my library(in this case it was a bad transfer
+artifacting) it should mark as needing a rebuild".
+- **Spacing:** the same film on two channels now airs at least **3 hours apart** (end of one showing to the start of
+  the other; `fs42.FILM_GAP`). FS42 already has this check (`LiquidSchedule._build_exclusion_index` ->
+  `Catalog.find_candidate` skips a file a "sibling" channel plays at an overlapping time), but only for channels
+  sharing one `content_dir`, and ours each have `catalog/<channel>`. FS42 stays unmodified: every `-w` (Build,
+  the line-up pass, upkeep's extra week) runs through `getsome/fs42_hook/spaced_station42.py`, which wraps that one
+  method before running `station_42.py` (runpy) so the index also holds every other channel's films (tag `Movies`
+  or `Movies_<block>`), widened by the gap. FS42 then picks the next film by its usual fewest-plays-first order,
+  so play counts and the rotation carry on; when every film is blocked FS42 falls back to no index for that slot
+  (its own "overlap unavoidable" warning), so a build never fails over it. Films played in order (sequences) and
+  TV episodes are not touched. The hook sits in a folder of its own: as a script its folder goes on sys.path, and
+  `getsome/fs42.py` would hide FS42's `fs42` package. Existing schedules keep their clashes until one of the
+  channels is built again (or gets its next week).
+- **Deleted films:** `channel_writer.film_gone(path)`: the file is missing but its folder (or the folder above, when
+  the film's own folder went too) is still there. `films_signature` leaves gone films out, so the channel shows
+  "needs build"; the build already skipped missing files (`_link_movies`, "N not found, skipped"). The film stays on
+  the channel's saved list, so copying it back to the same place flags the channel again and the next build adds it
+  back. A film on an unplugged drive is not "gone" (its folders are missing too; `/`, `/mnt`, `/media/<user>`,
+  `/run/media/<user>` hold drives, not films), so unplugging a drive flags nothing. Checks are cached 20 s
+  (`_GONE_FOR`) because the channel list asks often.
+- Tests: `tests/test_shared_films.py` (builds real week schedules with FS42's LiquidSchedule on a throwaway work dir;
+  FS42's media module needs ffmpeg-python at import, the test stands in for it).
+
 ## A box in On Demand stays "on" on the head PC (1 Jan, owner's request)
 Owner: "so when box is in on demand it shows as offline from the head unit. maybe it could be purple or something
 instead of red?", then "alright fix it". The head PC's Head-end / Cable box tab showed a box in On Demand with a red

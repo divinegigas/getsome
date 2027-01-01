@@ -456,10 +456,53 @@ def preview_hash(ch: model.Channel) -> str | None:
         return None
 
 
+_GONE_FOR = 20.0                      # seconds a film file check is trusted (the channel list asks often)
+_gone_cache: dict[str, tuple[float, bool]] = {}
+
+
+def _holds_mounts(d: Path) -> bool:
+    """Folders that hold drives rather than films (/, /mnt, /media/<user>, /run/media/<user>): a film
+    whose folder is missing under one of these is on an unplugged drive, not deleted."""
+    parts = d.parts
+    if len(parts) <= 1:
+        return True
+    if len(parts) == 2:
+        return parts[1] in ("mnt", "media", "run")
+    if parts[1:3] == ("run", "media"):
+        return len(parts) <= 4
+    return parts[1] == "media" and len(parts) <= 3
+
+
+def film_gone(path: str) -> bool:
+    """True when a film file was deleted from the library: the file is missing but its folder (or the
+    folder above it, when the film's own folder went too) is still there. A file on a drive that isn't
+    mounted has neither, so it doesn't count as gone. Cached a few seconds."""
+    import time
+
+    now = time.monotonic()
+    hit = _gone_cache.get(path)
+    if hit and now - hit[0] < _GONE_FOR:
+        return hit[1]
+    f = Path(path)
+    up = f.parent.parent
+    try:
+        gone = not f.is_file() and (f.parent.is_dir() or (not _holds_mounts(up) and up.is_dir()))
+    except OSError:
+        gone = False
+    if len(_gone_cache) > 50000:
+        _gone_cache.clear()
+    _gone_cache[path] = (now, gone)
+    return gone
+
+
 def films_signature(ch: model.Channel) -> str:
-    """Signature of every film on the channel (its own list and its time blocks'). The FS42 conf only
-    names the film link folders, so adding or removing films doesn't change preview_hash: this does."""
-    films = sorted(set(ch.movies) | {m for b in ch.blocks for m in b.movies})
+    """Signature of every film on the channel (its own list and its time blocks') that is still there.
+    The FS42 conf only names the film link folders, so adding or removing films doesn't change
+    preview_hash: this does. A film file deleted from the library (owner, 1 Jan: a bad transfer) drops
+    out of the signature, so the channel shows "needs build"; the build skips it (_link_movies) but the
+    film stays on the channel's list, so it comes back if the file is copied back to the same place.
+    Films on a drive that isn't mounted still count (see film_gone), so unplugging a drive flags nothing."""
+    films = sorted(f for f in set(ch.movies) | {m for b in ch.blocks for m in b.movies} if not film_gone(f))
     if not films:
         return ""
     return hashlib.sha1("\n".join(films).encode()).hexdigest()[:16]

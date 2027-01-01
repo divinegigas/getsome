@@ -351,12 +351,25 @@ def schedule_end(name: str) -> dt.datetime | None:
 # --------------------------------------------------------------------------- builds
 
 
+# The same film on two channels airs at least this far apart: from the end of one showing to the start of
+# the other (owner, 1 Jan: Shrek 2 on a comedy and an animated channel 30 minutes apart). Schedule builds
+# (-w: Build, line-up, upkeep's extra week) run through fs42_hook/spaced_station42.py, which feeds the other
+# channels' films into FS42's own "don't pick what a sibling channel is playing" check.
+FILM_GAP = dt.timedelta(hours=3)
+
+
 def run_station42(args: Iterable[str], on_line: Callable[[str], None] | None = None) -> int:
     """Run FS42's CLI in our work dir. Returns the exit code."""
     init()
     _refuse_other_schedule()
-    cmd = [sys.executable, str(paths.fs42_source_dir() / "station_42.py"), *args]
+    args = list(args)
+    station42 = str(paths.fs42_source_dir() / "station_42.py")
+    cmd = [sys.executable, station42, *args]
     env = dict(os.environ)
+    if "-w" in args or "--add_week" in args:
+        hook = Path(__file__).resolve().parent / "fs42_hook" / "spaced_station42.py"
+        cmd = [sys.executable, str(hook), station42, *args]
+        env["GETSOME_FILM_GAP_MINUTES"] = str(int(FILM_GAP.total_seconds() // 60))
     env["PYTHONPATH"] = str(paths.fs42_source_dir()) + os.pathsep + env.get("PYTHONPATH", "")
     env.setdefault("PYTHONUNBUFFERED", "1")
     # plain, unwrapped log lines from FS42's rich console
